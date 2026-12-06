@@ -1,0 +1,51 @@
+{
+  "app": "Strength Companion",
+  "formatVersion": 1,
+  "exercises": [
+    {
+      "id": "barbell-squat",
+      "name": "Barbell squat",
+      "category": "Legs",
+      "equipment": "Barbell",
+      "instructions": "Brace your trunk, descend under control, and stand with the bar balanced over mid-foot.",
+      "defaultSets": 5,
+      "defaultReps": 5
+    },
+    {
+      "id": "bench-press",
+      "name": "Bench press",
+      "category": "Chest",
+      "equipment": "Barbell",
+      "instructions": "Keep a stable upper back and controlled bar path.",
+      "defaultSets": 5,
+      "defaultReps": 5
+    },
+    {
+      "id": "barbell-row",
+      "name": "Barbell row",
+      "category": "Back",
+      "equipment": "Barbell",
+      "instructions": "Maintain a braced torso and pull toward the lower ribs.",
+      "defaultSets": 5,
+      "defaultReps": 5
+    },
+    {
+      "id": "overhead-press",
+      "name": "Overhead press",
+      "category": "Shoulders",
+      "equipment": "Barbell",
+      "instructions": "Brace and press vertically without leaning back excessively.",
+      "defaultSets": 5,
+      "defaultReps": 5
+    },
+    {
+      "id": "deadlift",
+      "name": "Deadlift",
+      "category": "Posterior chain",
+      "equipment": "Barbell",
+      "instructions": "Brace before lifting and keep the bar close.",
+      "defaultSets": 1,
+      "defaultReps": 5
+    }
+  ]
+}

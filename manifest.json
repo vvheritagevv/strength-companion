@@ -1,0 +1,13 @@
+{
+  "name": "Strength Companion",
+  "short_name": "Strength",
+  "description": "Offline strength training log",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111920",
+  "theme_color": "#18232d",
+  "icons": [
+    {"src":"assets/icons/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
+}

@@ -1,0 +1,1087 @@
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const uid = () => crypto.randomUUID();
+  const pad2 = n => String(n).padStart(2, "0");
+  const localISO = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const today = () => localISO(new Date());
+  let currentWorkout = null;
+  let toastTimer;
+
+  function toast(message) {
+    const el = $("toast");
+    el.textContent = message;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 4200);
+  }
+  function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+  function downloadJSON(filename, data) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  /* ---------- Backup settings (kept in localStorage so they are never exported or wiped by a restore) ---------- */
+  const CFG_KEY = "sc-backup-config";
+  const CFG_DEFAULTS = { autoDownload:true, cloudEnabled:false, cloudUrl:"", cloudAuth:"", pendingCloud:false, lastDownload:"", lastCloud:"", lastError:"" };
+  function loadCfg() {
+    try { return { ...CFG_DEFAULTS, ...JSON.parse(localStorage.getItem(CFG_KEY) || "{}") }; }
+    catch { return { ...CFG_DEFAULTS }; }
+  }
+  function saveCfg(patch) {
+    const cfg = { ...loadCfg(), ...patch };
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { console.warn("Could not save backup settings", e); }
+    return cfg;
+  }
+  const backupName = () => `strength-companion-backup-${new Date().toISOString().replace(/[:.]/g,"-")}.json`;
+
+  async function cloudPut(name, data) {
+    const cfg = loadCfg();
+    const base = cfg.cloudUrl.trim().replace(/\/+$/, "");
+    if (!/^https:\/\//i.test(base)) throw new Error("Cloud URL must start with https://");
+    const headers = { "Content-Type": "application/json" };
+    if (cfg.cloudAuth.trim()) headers.Authorization = cfg.cloudAuth.trim();
+    const res = await fetch(`${base}/${name}`, { method:"PUT", headers, body:JSON.stringify(data) });
+    if (!res.ok) throw new Error(`Server replied ${res.status}`);
+  }
+
+  async function runBackups() {
+    const cfg = loadCfg();
+    const data = await StrengthDB.exportAll();
+    const results = [];
+    if (cfg.autoDownload) {
+      try { downloadJSON(backupName(), data); saveCfg({ lastDownload:new Date().toISOString() }); results.push("file downloaded"); }
+      catch (err) { console.error(err); results.push("download failed"); }
+    }
+    if (cfg.cloudEnabled && cfg.cloudUrl) {
+      try {
+        if (!navigator.onLine) throw new Error("Device is offline");
+        await cloudPut(backupName(), data);
+        saveCfg({ pendingCloud:false, lastCloud:new Date().toISOString(), lastError:"" });
+        results.push("cloud upload done");
+      } catch (err) {
+        console.warn("Cloud backup failed", err);
+        saveCfg({ pendingCloud:true, lastError:err.message });
+        results.push("cloud upload queued for retry");
+      }
+    }
+    return results;
+  }
+
+  async function retryPendingCloud() {
+    const cfg = loadCfg();
+    if (!cfg.cloudEnabled || !cfg.cloudUrl || !cfg.pendingCloud || !navigator.onLine) return;
+    try {
+      await cloudPut(backupName(), await StrengthDB.exportAll());
+      saveCfg({ pendingCloud:false, lastCloud:new Date().toISOString(), lastError:"" });
+      toast("Queued cloud backup uploaded.");
+    } catch (err) { saveCfg({ lastError:err.message }); }
+    renderBackupStatus();
+  }
+
+  function renderBackupStatus() {
+    const cfg = loadCfg();
+    const fmt = iso => iso ? new Date(iso).toLocaleString() : "never";
+    const el = $("backup-status");
+    if (!el) return;
+    el.innerHTML = `<p class="muted">Last file download: ${escapeHTML(fmt(cfg.lastDownload))}</p>`
+      + `<p class="muted">Last cloud upload: ${escapeHTML(fmt(cfg.lastCloud))}</p>`
+      + (cfg.pendingCloud ? `<p class="warning-text">A cloud upload is waiting to retry${cfg.lastError ? " (" + escapeHTML(cfg.lastError) + ")" : ""}.</p>` : "");
+  }
+  function loadBackupForm() {
+    const cfg = loadCfg();
+    $("cfg-auto-download").checked = cfg.autoDownload;
+    $("cfg-cloud-enabled").checked = cfg.cloudEnabled;
+    $("cfg-cloud-url").value = cfg.cloudUrl;
+    $("cfg-cloud-auth").value = cfg.cloudAuth;
+    renderBackupStatus();
+  }
+  function readBackupForm() {
+    return { autoDownload:$("cfg-auto-download").checked, cloudEnabled:$("cfg-cloud-enabled").checked,
+             cloudUrl:$("cfg-cloud-url").value.trim(), cloudAuth:$("cfg-cloud-auth").value.trim() };
+  }
+  function switchView(name) {
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+    document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
+    if (name === "program") renderProgram();
+    if (name === "templates") renderTemplates();
+    if (name === "progress") renderProgress();
+    if (name === "plates") renderPlates();
+    if (name === "settings") renderSettings();
+    if (name === "exercises") renderExercises();
+    if (name === "history") renderHistory();
+    if (name === "calendar") renderCalendar();
+    if (name === "backup") { renderBackups(); loadBackupForm(); }
+  }
+
+
+  /* ---------- StrongLifts 5x5 program ---------- */
+  const LIFTS = {
+    squat:    { name:"Barbell squat",  short:"Squat",    category:"Legs" },
+    bench:    { name:"Bench press",    short:"Bench",    category:"Chest" },
+    row:      { name:"Barbell row",    short:"Row",      category:"Back" },
+    ohp:      { name:"Overhead press", short:"OHP",      category:"Shoulders" },
+    deadlift: { name:"Deadlift",       short:"Deadlift", category:"Posterior chain" }
+  };
+  const SCHEDULE = { A:[["squat",5,5],["bench",5,5],["row",5,5]], B:[["squat",5,5],["ohp",5,5],["deadlift",1,5]] };
+  let program = null;
+  const DEFAULT_PLATE_COUNTS = { 55:0, 45:10, 35:4, 25:4, 15:0, 10:4, 5:4, 2.5:4, 1.25:0 };
+  const fmt = n => String(+Number(n).toFixed(2));
+  const roundTo = (x, step) => Math.round(x / step) * step;
+  /* Per-exercise bar: a number (lb) on the exercise, or null meaning "use the default bar". */
+  function exerciseBar(ex) {
+    const n = ex?.barWeight;
+    if (n === null || n === undefined || n === "" || !Number.isFinite(Number(n)) || Number(n) < 0 || Number(n) > 200) return null;
+    return Number(n);
+  }
+  const parseBar = v => exerciseBar({ barWeight:v });
+  const barFor = ex => exerciseBar(ex) ?? program?.barWeight ?? 45;
+
+  function defaultProgram() {
+    const lifts = {};
+    for (const k of Object.keys(LIFTS)) lifts[k] = { weight: k === "deadlift" ? 95 : 45, inc: k === "deadlift" ? 10 : 5, fails: 0, exerciseId: "" };
+    return { id:"stronglifts", name:"StrongLifts 5x5", next:"A", barWeight:45, rounding:2.5, warmups:true, autoRest:true,
+             restWorking:180, restWarmup:60, failsToDeload:3, deloadPct:10, plateCounts:{ ...DEFAULT_PLATE_COUNTS }, lifts };
+  }
+  async function loadProgram() {
+    const base = defaultProgram();
+    const rec = await StrengthDB.get("programs", "stronglifts");
+    if (!rec) { await StrengthDB.put("programs", base); return base; }
+    const lifts = {};
+    for (const k of Object.keys(LIFTS)) lifts[k] = { ...base.lifts[k], ...(rec.lifts?.[k] || {}) };
+    const merged = { ...base, ...rec, lifts };
+    const counts = { ...base.plateCounts, ...(rec.plateCounts || {}) };
+    if (!rec.plateCounts && Array.isArray(rec.plates)) for (const p of Object.keys(counts)) if (!rec.plates.includes(Number(p))) counts[p] = 0;
+    merged.plateCounts = counts; delete merged.plates;
+    return merged;
+  }
+  function warmupsFor(work, bar, step) {
+    if (!(work > bar)) return [];
+    const sets = [{ w:bar, r:5 }];
+    for (const [pct, r] of [[0.4,5],[0.6,3],[0.8,2]]) {
+      const w = roundTo(work * pct, step);
+      if (w > bar && w < work && !sets.some(s => s.w === w)) sets.push({ w, r });
+    }
+    return sets;
+  }
+  async function ensureLiftExercise(key) {
+    const all = await StrengthDB.getAll("exercises");
+    const lift = program.lifts[key], info = LIFTS[key];
+    let ex = all.find(e => e.id === lift.exerciseId) || all.find(e => e.name.toLowerCase() === info.name.toLowerCase());
+    if (!ex) {
+      ex = { id:uid(), name:info.name, category:info.category, equipment:"Barbell", instructions:"", defaultSets:5, defaultReps:5 };
+      await StrengthDB.put("exercises", ex);
+    }
+    lift.exerciseId = ex.id;
+    return ex;
+  }
+  async function startProgramWorkout() {
+    if (currentWorkout.exercises.length && !confirm("Replace the workout in progress?")) return;
+    const type = program.next;
+    const entries = [];
+    for (const [key, sets, reps] of SCHEDULE[type]) {
+      const ex = await ensureLiftExercise(key);
+      const lift = program.lifts[key];
+      const mk = (w, r) => newSet(w, r, false, r);
+      const bar = barFor(ex);
+      const warm = program.warmups ? warmupsFor(lift.weight, bar, program.rounding).map(x => mk(x.w, x.r)) : [];
+      entries.push({ id:uid(), exerciseId:ex.id, name:ex.name, category:ex.category || "", equipment:ex.equipment || "",
+        instructions:ex.instructions || "", barWeight:exerciseBar(ex), notes:"", defaultSets:sets, defaultReps:reps, liftKey:key,
+        warmupSets:warm, workingSets:Array.from({ length:sets }, () => mk(lift.weight, reps)) });
+    }
+    await StrengthDB.put("programs", program);
+    currentWorkout = { id:uid(), date:today(), name:`StrongLifts ${type}`, sessionRpe:"", notes:"", program:{ id:"stronglifts", type }, exercises:entries };
+    $("workout-name").value = currentWorkout.name;
+    $("workout-date").value = currentWorkout.date;
+    $("workout-rpe").value = ""; $("workout-notes").value = "";
+    renderWorkout();
+    toast(`Workout ${type} ready. Check each set when done.`);
+  }
+  function applyProgression(workout) {
+    const notes = [];
+    if (!workout.program || !program) return notes;
+    for (const entry of workout.exercises) {
+      const lift = entry.liftKey && program.lifts[entry.liftKey];
+      if (!lift || !entry.workingSets.length || !entry.workingSets.some(s => s.completed)) continue;
+      const lifted = Math.max(...entry.workingSets.map(s => Number(s.weight) || 0));
+      if (!lifted) continue;
+      const short = LIFTS[entry.liftKey].short;
+      const ok = entry.workingSets.length >= entry.defaultSets && entry.workingSets.every(s => s.completed && Number(s.reps) >= entry.defaultReps);
+      if (ok) { lift.weight = lifted + lift.inc; lift.fails = 0; notes.push(`${short} ${fmt(lift.weight)}`); }
+      else {
+        lift.fails = (lift.fails || 0) + 1;
+        if (lift.fails >= program.failsToDeload) {
+          lift.weight = Math.max(entry.barWeight ?? program.barWeight, roundTo(lifted * (1 - program.deloadPct / 100), program.rounding));
+          lift.fails = 0; notes.push(`${short} deload to ${fmt(lift.weight)}`);
+        } else { lift.weight = lifted; notes.push(`${short} repeat ${fmt(lift.weight)}`); }
+      }
+    }
+    program.next = workout.program.type === "A" ? "B" : "A";
+    return notes;
+  }
+  function renderProgramPanel() {
+    const host = $("program-panel");
+    if (!host || !program) return;
+    const lifts = SCHEDULE[program.next].map(([k, s, r]) => `${LIFTS[k].short} ${fmt(program.lifts[k].weight)} (${s}×${r})`).join(" · ");
+    host.innerHTML = `<p class="eyebrow">STRONGLIFTS 5×5</p><h3>Next: Workout ${program.next}</h3><p class="muted">${escapeHTML(lifts)}</p>
+      <button class="button primary full" data-action="start-program">Start workout ${program.next}</button>`;
+  }
+  function renderProgram() {
+    const p = program, host = $("program-form");
+    const liftRows = Object.keys(LIFTS).map(k => `<div class="lift-row"><strong>${LIFTS[k].name}${p.lifts[k].fails ? ` <span class="muted">· ${p.lifts[k].fails} failed in a row</span>` : ""}</strong>
+      <div><label for="pg-w-${k}">Weight (lb)</label><input id="pg-w-${k}" type="number" step="0.5" min="0" value="${p.lifts[k].weight}"></div>
+      <div><label for="pg-i-${k}">Add on success</label><input id="pg-i-${k}" type="number" step="0.5" min="0" value="${p.lifts[k].inc}"></div></div>`).join("");
+    host.innerHTML = `
+      <div class="panel"><h3>Schedule</h3>
+        <p class="muted">A: Squat 5×5, Bench 5×5, Row 5×5<br>B: Squat 5×5, Overhead press 5×5, Deadlift 1×5<br>Workouts alternate A and B.</p>
+        <label for="pg-next">Next workout</label>
+        <select id="pg-next"><option value="A"${p.next === "A" ? " selected" : ""}>Workout A</option><option value="B"${p.next === "B" ? " selected" : ""}>Workout B</option></select></div>
+      <div class="panel"><h3>Working weights</h3>${liftRows}
+        <p class="hint">Finish every set with the target reps and the weight goes up by the amount shown next time. Miss reps and you repeat it; after enough failures in a row it deloads.</p></div>
+      <div class="panel"><h3>Settings</h3>
+        <div class="inline-fields">
+          <div><label for="pg-bar">Default bar (lb)</label><input id="pg-bar" type="number" step="0.5" min="0" value="${p.barWeight}"></div>
+          <div><label for="pg-round">Round to (lb)</label><input id="pg-round" type="number" step="0.5" min="0.5" value="${p.rounding}"></div>
+          <div><label for="pg-fails">Failures before deload</label><input id="pg-fails" type="number" step="1" min="1" value="${p.failsToDeload}"></div>
+          <div><label for="pg-deload">Deload (%)</label><input id="pg-deload" type="number" step="1" min="1" max="50" value="${p.deloadPct}"></div>
+          <div><label for="pg-rest-work">Rest after working set (s)</label><input id="pg-rest-work" type="number" step="5" min="10" value="${p.restWorking}"></div>
+          <div><label for="pg-rest-warm">Rest after warm-up (s)</label><input id="pg-rest-warm" type="number" step="5" min="10" value="${p.restWarmup}"></div>
+        </div>
+        <label class="check-row"><input type="checkbox" id="pg-warmups"${p.warmups ? " checked" : ""}> Add warm-up sets automatically</label>
+        <label class="check-row"><input type="checkbox" id="pg-auto-rest"${p.autoRest ? " checked" : ""}> Start rest timer when I check a set</label>
+        <button class="button primary full" data-action="save-program">Save program</button></div>`;
+  }
+  async function saveProgramForm() {
+    const num = (id, min, fallback) => { const v = Number($(id).value); return Number.isFinite(v) && v >= min ? v : fallback; };
+    program.next = $("pg-next").value === "B" ? "B" : "A";
+    program.barWeight = num("pg-bar", 0, 45);
+    program.rounding = num("pg-round", 0.5, 2.5);
+    program.failsToDeload = Math.round(num("pg-fails", 1, 3));
+    program.deloadPct = num("pg-deload", 1, 10);
+    program.restWorking = Math.round(num("pg-rest-work", 10, 180));
+    program.restWarmup = Math.round(num("pg-rest-warm", 10, 60));
+    program.warmups = $("pg-warmups").checked;
+    program.autoRest = $("pg-auto-rest").checked;
+    for (const k of Object.keys(LIFTS)) {
+      program.lifts[k].weight = num(`pg-w-${k}`, 0, program.lifts[k].weight);
+      program.lifts[k].inc = num(`pg-i-${k}`, 0, program.lifts[k].inc);
+    }
+    await StrengthDB.put("programs", program);
+    renderProgramPanel();
+    toast("Program saved.");
+  }
+
+  /* ---------- In-progress workout draft (autosaved to IndexedDB) ---------- */
+  const DRAFT_ID = "draft-workout";
+  let draftTimer = null, draftReady = false, completing = false;
+  function scheduleDraft() {
+    if (!draftReady || completing) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(flushDraft, 400);
+  }
+  async function flushDraft() {
+    clearTimeout(draftTimer); draftTimer = null;
+    if (!draftReady || completing || !currentWorkout) return;
+    try {
+      if (!currentWorkout.exercises.length) { await StrengthDB.remove("settings", DRAFT_ID); return; }
+      await StrengthDB.put("settings", { id:DRAFT_ID, savedAt:new Date().toISOString(), workout:{
+        ...currentWorkout, name:$("workout-name").value, date:$("workout-date").value,
+        sessionRpe:$("workout-rpe").value, notes:$("workout-notes").value } });
+    } catch (err) { console.warn("Draft save failed", err); }
+  }
+  async function clearDraft() {
+    clearTimeout(draftTimer); draftTimer = null;
+    try { await StrengthDB.remove("settings", DRAFT_ID); } catch (err) { console.warn("Draft clear failed", err); }
+  }
+  async function restoreDraft() {
+    try {
+      const rec = await StrengthDB.get("settings", DRAFT_ID);
+      const w = rec?.workout;
+      const valid = w && Array.isArray(w.exercises) && w.exercises.length
+        && w.exercises.every(e => Array.isArray(e.warmupSets) && Array.isArray(e.workingSets));
+      if (valid) {
+        currentWorkout = w;
+        $("workout-name").value = w.name || "Strength workout";
+        $("workout-date").value = w.date || today();
+        $("workout-rpe").value = w.sessionRpe ?? "";
+        $("workout-notes").value = w.notes || "";
+        renderWorkout();
+        toast(`Restored your unfinished workout (saved ${new Date(rec.savedAt).toLocaleString()}).`);
+      }
+    } catch (err) { console.warn("Could not restore draft", err); }
+    draftReady = true;
+  }
+
+  /* ---------- Progress charts ---------- */
+  function buildSeries(workouts) {
+    const out = {};
+    for (const w of workouts) {
+      for (const e of (w.exercises || [])) {
+        const done = (e.workingSets || []).filter(s => s.completed && Number(s.weight) > 0 && Number(s.reps) > 0);
+        if (!done.length) continue;
+        const top = done.reduce((a, s) => (Number(s.weight) > Number(a.weight) || (Number(s.weight) === Number(a.weight) && Number(s.reps) > Number(a.reps))) ? s : a);
+        const e1rm = Math.max(...done.map(s => Number(s.reps) === 1 ? Number(s.weight) : Number(s.weight) * (1 + Number(s.reps) / 30)));
+        (out[e.exerciseId] = out[e.exerciseId] || { name:e.name, points:[] }).points.push({
+          date:w.date, createdAt:w.createdAt || "", top:Number(top.weight), reps:Number(top.reps),
+          e1rm:Math.round(e1rm * 10) / 10, sets:done.length, total:e.workingSets.length, note:e.notes || "" });
+      }
+    }
+    for (const k of Object.keys(out)) out[k].points.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    return out;
+  }
+  const shortDate = d => new Date(d + "T00:00:00").toLocaleDateString(undefined, { month:"short", day:"numeric" });
+  function chartSVG(points, key, label) {
+    const W = 360, H = 220, L = 42, R = 14, T = 14, B = 28, n = points.length;
+    const vals = points.map(p => p[key]);
+    let min = Math.min(...vals), max = Math.max(...vals);
+    if (min === max) { min -= 5; max += 5; }
+    const pad = (max - min) * 0.1; min = Math.max(0, min - pad); max += pad;
+    const x = i => n === 1 ? L + (W - L - R) / 2 : L + (W - L - R) * i / (n - 1);
+    const y = v => T + (H - T - B) * (1 - (v - min) / (max - min));
+    let grid = "";
+    for (let i = 0; i < 4; i++) {
+      const v = min + (max - min) * i / 3;
+      grid += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`
+            + `<text x="${L - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--muted)">${fmt(Math.round(v * 10) / 10)}</text>`;
+    }
+    const line = n > 1 ? `<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" points="${points.map((p, i) => `${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(" ")}"/>` : "";
+    const dots = points.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p[key]).toFixed(1)}" r="4" fill="var(--accent)"><title>${escapeHTML(shortDate(p.date))}: ${fmt(p[key])} lb</title></circle>`).join("");
+    const idx = n === 1 ? [0] : n === 2 ? [0, 1] : [0, Math.floor((n - 1) / 2), n - 1];
+    const xl = idx.map((i, k) => `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="${k === 0 && n > 1 ? "start" : k === idx.length - 1 && n > 1 ? "end" : "middle"}" font-size="10" fill="var(--muted)">${escapeHTML(shortDate(points[i].date))}</text>`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHTML(label)} progress chart">${grid}${line}${dots}${xl}</svg>`;
+  }
+  async function renderProgress() {
+    const series = buildSeries(await StrengthDB.getAll("workouts"));
+    const ids = Object.keys(series).sort((a, b) => series[b].points.length - series[a].points.length);
+    const sel = $("progress-exercise"), prev = sel.value, host = $("progress-chart");
+    if (!ids.length) {
+      sel.innerHTML = ""; host.className = "empty-state"; host.textContent = "Complete a workout with at least one checked set to see progress.";
+      $("progress-stats").innerHTML = ""; $("progress-list").innerHTML = ""; return;
+    }
+    sel.innerHTML = ids.map(id => `<option value="${escapeHTML(id)}">${escapeHTML(series[id].name)} (${series[id].points.length})</option>`).join("");
+    sel.value = ids.includes(prev) ? prev : ids[0];
+    const key = $("progress-metric").value === "e1rm" ? "e1rm" : "top";
+    const s = series[sel.value], pts = s.points, vals = pts.map(p => p[key]);
+    host.className = "chart-wrap"; host.innerHTML = chartSVG(pts, key, s.name);
+    const start = vals[0], latest = vals.at(-1), change = latest - start;
+    const pct = start ? ` (${change >= 0 ? "+" : ""}${(change / start * 100).toFixed(1)}%)` : "";
+    const box = (label, value) => `<div class="stat"><span class="muted">${label}</span><strong>${escapeHTML(value)}</strong></div>`;
+    $("progress-stats").innerHTML = box("Start", `${fmt(start)} lb`) + box("Latest", `${fmt(latest)} lb`)
+      + box("Change", `${change >= 0 ? "+" : ""}${fmt(change)} lb${pct}`) + box("Best", `${fmt(Math.max(...vals))} lb`);
+    $("progress-list").innerHTML = pts.slice(-10).reverse().map(p =>
+      `<p class="muted">${escapeHTML(p.date)} · <strong>${fmt(p.top)} lb × ${p.reps}</strong> · ${p.sets}/${p.total} sets${key === "e1rm" ? ` · est. 1RM ${fmt(p.e1rm)}` : ""}</p>${p.note ? `<p class="hint">${escapeHTML(p.note)}</p>` : ""}`).join("");
+  }
+
+  /* ---------- Plate calculator (lb) ---------- */
+  const PLATE_OPTIONS = [55, 45, 35, 25, 15, 10, 5, 2.5, 1.25];
+  const PLATE_COLORS = { 55:"#d97777", 45:"#6fa8dc", 35:"#f2d16b", 25:"#8cc5a3", 15:"#e8b8a4", 10:"#e8edf0", 5:"#d97777", 2.5:"#b9a7d9", 1.25:"#a8b6c0" };
+  /* limits = { plateWeight: how many are available per side }. Exact bounded search, so odd inventories still work. */
+  function calcPlates(target, bar, limits) {
+    const need = Math.round(((target - bar) / 2) * 4);
+    if (need < 0) return { error:"below" };
+    const unit = p => Math.round(p * 4);
+    const items = [];
+    for (const p of [...PLATE_OPTIONS].sort((x, y) => y - x)) for (let i = 0; i < (limits[p] || 0); i++) items.push(p);
+    const cap = Math.min(need, items.reduce((sum, p) => sum + unit(p), 0));
+    const reach = new Uint8Array(cap + 1), via = new Int16Array(cap + 1).fill(-1);
+    reach[0] = 1;
+    items.forEach((p, i) => { const w = unit(p); for (let u = cap; u >= w; u--) if (!reach[u] && reach[u - w]) { reach[u] = 1; via[u] = i; } });
+    let best = cap;
+    while (!reach[best]) best--;
+    const plates = [];
+    for (let u = best; u > 0;) { const p = items[via[u]]; plates.push(p); u -= unit(p); }
+    plates.sort((x, y) => y - x);
+    const loaded = bar + 2 * best / 4;
+    return { plates, loaded, shortBy:Math.round((target - loaded) * 100) / 100 };
+  }
+  const perSideLimits = () => Object.fromEntries(PLATE_OPTIONS.map(p => [p, Math.floor((Number(program.plateCounts[p]) || 0) / 2)]));
+  let plateToken = 0, plateExercises = [];
+  const selectedPlateBar = () => { const ex = plateExercises.find(e => e.id === $("plate-exercise").value); return ex ? barFor(ex) : program.barWeight; };
+  function setPlateBar() { const b = selectedPlateBar(); $("plate-bar").value = b; $("plate-bar").dataset.auto = String(b); }
+  async function renderPlates() {
+    if (!program) return;
+    const token = ++plateToken;
+    const exercises = (await StrengthDB.getAll("exercises")).sort((a, b) => a.name.localeCompare(b.name));
+    if (token !== plateToken) return;
+    plateExercises = exercises;
+    const sel = $("plate-exercise"), prev = sel.value;
+    sel.innerHTML = `<option value="">Default bar (${fmt(program.barWeight)} lb)</option>`
+      + exercises.map(e => `<option value="${escapeHTML(e.id)}">${escapeHTML(e.name)} (${fmt(barFor(e))} lb bar)</option>`).join("");
+    sel.value = exercises.some(e => e.id === prev) ? prev : "";
+    const bar = $("plate-bar");
+    if (bar.value === "" || bar.value === bar.dataset.auto) setPlateBar();
+    $("plate-quick").innerHTML = Object.keys(LIFTS).map(k => `<button class="button small-button" data-plate-weight="${program.lifts[k].weight}">${LIFTS[k].short} ${fmt(program.lifts[k].weight)}</button>`).join("");
+    const lim = perSideLimits();
+    const own = PLATE_OPTIONS.filter(p => lim[p] > 0).sort((a, b) => b - a).map(p => `${lim[p]}×${p}`).join(", ");
+    $("plate-summary").textContent = own ? `Per side you have: ${own}.` : "No plate pairs set up yet.";
+    updatePlateResult();
+  }
+  function updatePlateResult() {
+    const host = $("plate-result");
+    const target = Number($("plate-target").value), bar = Number($("plate-bar").value);
+    if (!$("plate-target").value || !(target > 0)) { host.innerHTML = `<p class="muted">Enter a target weight.</p>`; return; }
+    if (!(bar >= 0)) { host.innerHTML = `<p class="muted">Enter the bar weight.</p>`; return; }
+    const r = calcPlates(target, bar, perSideLimits());
+    if (r.error) { host.innerHTML = `<p class="warning-text">${fmt(target)} lb is lighter than the ${fmt(bar)} lb bar.</p>`; return; }
+    const chips = r.plates.map(p => `<span class="plate" style="background:${PLATE_COLORS[p] || "#a8b6c0"};height:${(1.5 + Math.min(p, 45) / 45 * 3.5).toFixed(1)}rem">${p}</span>`).join("");
+    const counts = {};
+    r.plates.forEach(p => counts[p] = (counts[p] || 0) + 1);
+    const text = r.plates.length ? Object.keys(counts).map(Number).sort((x, y) => y - x).map(p => `${counts[p]} × ${p}`).join(", ") : "No plates, just the bar";
+    host.innerHTML = `<h3>${fmt(r.loaded)} lb</h3>
+      <p class="muted">Per side, inside to out:</p>
+      <div class="plate-row">${chips || `<span class="muted">Empty bar</span>`}</div>
+      <p>${escapeHTML(text)} <span class="muted">per side</span></p>
+      ${r.shortBy > 0 ? `<p class="warning-text">You can't load exactly ${fmt(target)} lb with your plates. The closest you can load without going over is ${fmt(r.loaded)} lb (${fmt(r.shortBy)} lb short).</p>` : ""}`;
+  }
+
+  /* ---------- Settings: plate inventory ---------- */
+  function renderSettings() {
+    if (!program) return;
+    $("set-bar").value = program.barWeight;
+    $("settings-plates").innerHTML = PLATE_OPTIONS.map(p => {
+      const n = Math.max(0, Math.floor(Number(program.plateCounts[p]) || 0));
+      return `<div class="plate-count-row"><span class="plate" style="background:${PLATE_COLORS[p] || "#a8b6c0"}">${p}</span>
+        <input type="number" min="0" max="99" step="1" inputmode="numeric" data-plate-count="${p}" value="${n}" aria-label="Number of ${p} lb plates you own">
+        <span class="muted" id="pcs-${p}">${Math.floor(n / 2)} per side${n % 2 ? " (1 spare)" : ""}</span></div>`;
+    }).join("");
+  }
+  function readPlateCounts() {
+    const counts = {};
+    document.querySelectorAll("[data-plate-count]").forEach(i => { counts[i.dataset.plateCount] = Math.min(99, Math.max(0, Math.floor(Number(i.value) || 0))); });
+    return counts;
+  }
+  async function openPlates(weight, exerciseId) {
+    switchView("plates");
+    await renderPlates();
+    $("plate-exercise").value = [...$("plate-exercise").options].some(o => o.value === exerciseId) ? exerciseId : "";
+    setPlateBar();
+    if (weight !== undefined && weight !== null && weight !== "") $("plate-target").value = weight;
+    updatePlateResult();
+  }
+
+  /* ---------- Custom workout templates (stored in the programs store, kind "template") ---------- */
+  const isTemplate = r => r && r.kind === "template" && Array.isArray(r.exercises);
+  async function loadTemplates() {
+    return (await StrengthDB.getAll("programs")).filter(isTemplate).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  function templateExercisesFromWorkout(workout) {
+    return workout.exercises.map(e => {
+      const last = e.workingSets.at(-1)?.weight;
+      return { exerciseId:e.exerciseId, name:e.name, sets:e.workingSets.length || e.defaultSets || 5, reps:e.defaultReps || 5,
+               weight:(last === "" || last === undefined) ? null : Number(last),
+               warmups:e.warmupSets.map(s => ({ weight:s.weight, reps:s.reps })) };
+    });
+  }
+  function latestEntries(workouts) {
+    const map = {};
+    const sorted = [...workouts].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""));
+    for (const w of sorted) for (const e of (w.exercises || [])) if (!map[e.exerciseId] && e.workingSets?.length) map[e.exerciseId] = e;
+    return map;
+  }
+  /* Structure (sets x reps) comes from the template; weights come from the last time you did the exercise, else the template. */
+  function entryFromTemplate(te, ex, prev) {
+    const count = Math.max(1, Number(te.sets) || 5), target = Math.max(1, Number(te.reps) || 5);
+    const prevWork = prev?.workingSets || [];
+    const lastW = prevWork.length ? prevWork.at(-1).weight : (te.weight ?? "");
+    const working = Array.from({ length:count }, (_, i) => newSet(prevWork[i]?.weight ?? lastW ?? "", target, false, target));
+    const warmSrc = prev?.warmupSets?.length ? prev.warmupSets : (te.warmups || []);
+    const warm = warmSrc.map(s => newSet(s.weight, s.reps ?? s.targetReps ?? 5, false, s.targetReps || s.reps || 5));
+    return { id:uid(), exerciseId:ex.id, name:ex.name, category:ex.category || "", equipment:ex.equipment || "",
+             instructions:ex.instructions || "", barWeight:exerciseBar(ex), notes:"", defaultSets:count, defaultReps:target,
+             warmupSets:warm, workingSets:working };
+  }
+  async function startTemplateWorkout(id) {
+    const tpl = await StrengthDB.get("programs", id);
+    if (!isTemplate(tpl)) { toast("Template not found."); return false; }
+    if (currentWorkout.exercises.length && !confirm("Replace the workout in progress?")) return false;
+    const [library, workouts] = await Promise.all([StrengthDB.getAll("exercises"), StrengthDB.getAll("workouts")]);
+    const prev = latestEntries(workouts);
+    const entries = [];
+    let skipped = 0;
+    for (const te of tpl.exercises) {
+      const ex = library.find(e => e.id === te.exerciseId) || library.find(e => e.name.toLowerCase() === String(te.name).toLowerCase());
+      if (!ex) { skipped++; continue; }
+      entries.push(entryFromTemplate(te, ex, prev[ex.id]));
+    }
+    if (!entries.length) { toast("None of this template's exercises are in your library anymore."); return false; }
+    completing = false;
+    currentWorkout = { id:uid(), date:today(), name:tpl.name, sessionRpe:"", notes:"", templateId:tpl.id, exercises:entries };
+    $("workout-name").value = currentWorkout.name;
+    $("workout-date").value = currentWorkout.date;
+    $("workout-rpe").value = ""; $("workout-notes").value = "";
+    renderWorkout();
+    toast(skipped ? `${tpl.name} loaded. ${skipped} missing exercise${skipped === 1 ? "" : "s"} skipped.` : `${tpl.name} loaded.`);
+    return true;
+  }
+  function openSaveTemplateDialog() {
+    if (!currentWorkout.exercises.length) { toast("Add at least one exercise first."); return; }
+    const name = $("workout-name").value.trim();
+    $("template-name").value = /^(strength workout|stronglifts [ab])$/i.test(name) ? "" : name;
+    $("template-dialog").showModal();
+  }
+  async function saveTemplate() {
+    const name = $("template-name").value.trim();
+    if (!name) return;
+    const existing = (await loadTemplates()).find(t => t.name.toLowerCase() === name.toLowerCase());
+    if (existing && !confirm(`Replace the existing template "${existing.name}"?`)) return;
+    const now = new Date().toISOString();
+    await StrengthDB.put("programs", { id:existing?.id || `template-${uid()}`, kind:"template", name,
+      createdAt:existing?.createdAt || now, updatedAt:now, exercises:templateExercisesFromWorkout(currentWorkout) });
+    $("template-dialog").close();
+    await renderTemplates();
+    toast(`Template "${name}" saved.`);
+  }
+  async function renderTemplates() {
+    const list = await loadTemplates();
+    const host = $("template-list");
+    if (!host) return;
+    host.className = list.length ? "stack" : "stack empty-state";
+    host.innerHTML = list.length ? list.map(t => `
+      <article class="exercise-card"><div class="card-top"><div><h3>${escapeHTML(t.name)}</h3>
+        <p class="muted">${t.exercises.length} exercise${t.exercises.length === 1 ? "" : "s"}</p></div></div>
+        <p class="muted">${t.exercises.map(e => `${escapeHTML(e.name)} ${e.sets}×${e.reps}${e.weight ? " @ " + fmt(e.weight) : ""}`).join(" · ")}</p>
+        <div class="set-tools">
+          <button class="button primary small-button" data-template-action="start" data-id="${escapeHTML(t.id)}">Start</button>
+          <button class="button small-button" data-template-action="rename" data-id="${escapeHTML(t.id)}">Rename</button>
+          <button class="button danger small-button" data-template-action="delete" data-id="${escapeHTML(t.id)}">Delete</button>
+        </div></article>`).join("")
+      : "No templates yet. Build a workout, then tap Save as template.";
+  }
+  async function openTemplatePicker() {
+    const list = await loadTemplates();
+    $("template-picker-list").innerHTML = list.length
+      ? list.map(t => `<button class="button" data-start-template="${escapeHTML(t.id)}">${escapeHTML(t.name)} <span class="muted">(${t.exercises.length} exercises)</span></button>`).join("")
+      : `<p class="hint">No templates yet. Build a workout, then tap Save as template.</p>`;
+    $("template-picker-dialog").showModal();
+  }
+
+  /* ---------- Per-exercise notes ---------- */
+  let lastNotes = {};
+  function buildLastNotes(workouts) {
+    const map = {};
+    const sorted = [...workouts].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""));
+    for (const w of sorted) for (const e of (w.exercises || [])) {
+      const text = String(e.notes || "").trim();
+      if (text && !map[e.exerciseId]) map[e.exerciseId] = { date:w.date, text };
+    }
+    return map;
+  }
+  async function loadLastNotes() { lastNotes = buildLastNotes(await StrengthDB.getAll("workouts")); }
+
+  /* ---------- Rest timer ---------- */
+  let timerEnd = 0, timerInt = null, audioCtx = null;
+  function beep() {
+    try {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.connect(g); g.connect(audioCtx.destination);
+      o.frequency.value = 880; g.gain.value = 0.2;
+      o.start(); o.stop(audioCtx.currentTime + 0.5);
+    } catch { /* audio is optional */ }
+  }
+  function startRest(seconds) {
+    if (!seconds) return;
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch { /* optional */ }
+    timerEnd = Date.now() + seconds * 1000;
+    $("rest-timer").hidden = false;
+    clearInterval(timerInt);
+    timerInt = setInterval(tickRest, 250);
+    tickRest();
+  }
+  function stopRest() { clearInterval(timerInt); timerInt = null; $("rest-timer").hidden = true; }
+  function tickRest() {
+    if (!timerInt) return;
+    const left = Math.ceil((timerEnd - Date.now()) / 1000);
+    if (left <= 0) {
+      stopRest();
+      navigator.vibrate?.([300, 150, 300]);
+      beep();
+      toast("Rest over. Next set!");
+      return;
+    }
+    $("rest-time").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  }
+  function adjustRest(delta) { if (timerInt) { timerEnd += delta * 1000; tickRest(); } }
+
+  function newSet(weight = "", reps = 5, completed = false, target = 5) {
+    return { id: uid(), weight, reps, targetReps: target, completed };
+  }
+  function newExerciseEntry(exercise, previous) {
+    const count = Number(exercise.defaultSets || 5);
+    const target = Number(exercise.defaultReps || 5);
+    const working = previous?.workingSets?.length
+      ? previous.workingSets.map(s => newSet(s.weight, s.reps ?? s.targetReps ?? target, false, target))
+      : Array.from({length:count}, () => newSet("", target, false, target));
+    const warmups = previous?.warmupSets?.length
+      ? previous.warmupSets.map(s => newSet(s.weight, s.reps, false, s.targetReps || s.reps || 5))
+      : [];
+    return {
+      id: uid(), exerciseId: exercise.id, name: exercise.name, barWeight: exerciseBar(exercise), notes: "",
+      category: exercise.category || "", equipment: exercise.equipment || "",
+      instructions: exercise.instructions || "", defaultSets: count, defaultReps: target,
+      warmupSets: warmups, workingSets: working
+    };
+  }
+  async function startWorkout() {
+    completing = false;
+    currentWorkout = { id:uid(), date:today(), name:"Strength workout", sessionRpe:"", notes:"", exercises:[] };
+    $("workout-name").value = currentWorkout.name;
+    $("workout-date").value = currentWorkout.date;
+    $("workout-rpe").value = "";
+    $("workout-notes").value = "";
+    renderWorkout();
+  }
+
+  async function addExerciseToWorkout(exercise) {
+    const previousWorkouts = (await StrengthDB.getAll("workouts")).sort((a,b) => b.date.localeCompare(a.date));
+    let previousEntry = null;
+    for (const workout of previousWorkouts) {
+      previousEntry = workout.exercises?.find(e => e.exerciseId === exercise.id);
+      if (previousEntry) break;
+    }
+    currentWorkout.exercises.push(newExerciseEntry(exercise, previousEntry));
+    renderWorkout();
+    $("picker-dialog").close();
+  }
+
+  function renderSetRows(entry, type) {
+    const sets = entry[type];
+    const warmup = type === "warmupSets";
+    return sets.map((set, i) => `
+      <div class="set-row" data-set-id="${set.id}" data-type="${type}">
+        <span class="set-num">${i+1}</span>
+        <div><label>Weight</label><input type="number" step="0.5" min="0" data-field="weight" value="${escapeHTML(set.weight)}" placeholder="lb"></div>
+        <div><label>${warmup ? "Reps" : "Actual reps"}</label><input type="number" step="1" min="0" max="200" data-field="reps" value="${escapeHTML(set.reps)}"></div>
+        <div class="check-wrap"><input type="checkbox" data-field="completed" ${set.completed ? "checked" : ""} aria-label="Set completed"></div>
+      </div>`).join("");
+  }
+
+  function renderWorkout() {
+    scheduleDraft();
+    const host = $("workout-exercises");
+    if (!currentWorkout.exercises.length) {
+      host.className = "stack empty-state";
+      host.textContent = "Add an exercise to start logging.";
+      return;
+    }
+    host.className = "stack";
+    host.innerHTML = currentWorkout.exercises.map(entry => `
+      <article class="exercise-card" data-entry-id="${entry.id}">
+        <div class="card-top"><div><h3>${escapeHTML(entry.name)}</h3><p class="muted">${escapeHTML(entry.category)}${entry.equipment ? " · " + escapeHTML(entry.equipment) : ""}${entry.barWeight != null ? " · Bar " + fmt(entry.barWeight) + " lb" : ""}</p></div><button class="button small-button danger" data-action="remove-exercise">Remove</button></div>
+        ${entry.instructions ? `<p class="hint">${escapeHTML(entry.instructions)}</p>` : ""}
+        ${lastNotes[entry.exerciseId] ? `<p class="last-note"><strong>Last time (${escapeHTML(lastNotes[entry.exerciseId].date)}):</strong> ${escapeHTML(lastNotes[entry.exerciseId].text)}</p>` : ""}
+        <div class="set-section"><h4>Warm-up sets</h4>
+          ${entry.warmupSets.length ? renderSetRows(entry,"warmupSets") : `<p class="muted">No warm-up sets added.</p>`}
+          <div class="set-tools"><button class="button small-button" data-action="add-warmup">Add warm-up set</button></div>
+        </div>
+        <div class="set-section"><h4>Working sets · target ${entry.defaultSets} × ${entry.defaultReps}</h4>
+          ${renderSetRows(entry,"workingSets")}
+          <div class="set-tools">
+            <button class="button small-button" data-action="add-working">Add set</button>
+            <button class="button small-button" data-action="remove-working">Remove last set</button>
+            <button class="button small-button" data-action="plates">Plates</button>
+            <button class="button small-button" data-action="adjust" data-delta="5">All +5</button>
+            <button class="button small-button" data-action="adjust" data-delta="-5">All −5</button>
+            <button class="button small-button" data-action="adjust" data-delta="2.5">All +2.5</button>
+            <button class="button small-button" data-action="adjust" data-delta="-2.5">All −2.5</button>
+          </div>
+        </div>
+        <label for="note-${entry.id}">Notes for this exercise</label>
+        <textarea id="note-${entry.id}" data-entry-note rows="2" maxlength="500" placeholder="Pain, form cues, equipment settings…">${escapeHTML(entry.notes ?? "")}</textarea>
+      </article>`).join("");
+  }
+
+  function syncEntryFromDOM(card) {
+    const entry = currentWorkout.exercises.find(e => e.id === card.dataset.entryId);
+    if (!entry) return;
+    const noteBox = card.querySelector("[data-entry-note]");
+    if (noteBox) entry.notes = noteBox.value;
+    card.querySelectorAll(".set-row").forEach(row => {
+      const set = entry[row.dataset.type].find(s => s.id === row.dataset.setId);
+      if (!set) return;
+      row.querySelectorAll("[data-field]").forEach(input => {
+        const field = input.dataset.field;
+        set[field] = field === "completed" ? input.checked : (input.value === "" ? "" : Number(input.value));
+      });
+    });
+  }
+
+  async function renderExercises() {
+    const list = await StrengthDB.getAll("exercises");
+    $("exercise-list").className = "stack";
+    $("exercise-list").innerHTML = list.length ? list.sort((a,b)=>a.name.localeCompare(b.name)).map(ex => `
+      <article class="exercise-card"><div class="card-top"><div><h3>${escapeHTML(ex.name)}</h3><p class="muted">${escapeHTML(ex.category || "Uncategorized")} · ${escapeHTML(ex.equipment || "Equipment not specified")}</p><p class="muted">Default ${ex.defaultSets || 5} × ${ex.defaultReps || 5}${exerciseBar(ex) !== null ? " · Bar " + fmt(exerciseBar(ex)) + " lb" : ""}</p></div><button class="button small-button" data-edit-exercise="${ex.id}">Edit</button></div>
+      ${ex.instructions ? `<p class="hint">${escapeHTML(ex.instructions)}</p>` : ""}</article>`).join("") : `<div class="empty-state">Your exercise library is empty. Add an exercise or import a library.</div>`;
+  }
+
+  function friendlyDate(iso) {
+    const d = new Date(`${iso}T00:00:00`);
+    return isNaN(d) ? String(iso ?? "") : d.toLocaleDateString(undefined, { weekday:"short", month:"short", day:"numeric", year:"numeric" });
+  }
+  function workoutCardHTML(w) {
+    const exercises = w.exercises || [];
+    const top = e => {
+      const done = (e.workingSets || []).filter(s => s.completed && Number(s.weight) > 0);
+      if (!done.length) return "";
+      const t = done.reduce((a, s) => Number(s.weight) > Number(a.weight) ? s : a);
+      return ` · top ${fmt(t.weight)} × ${escapeHTML(t.reps)}`;
+    };
+    return `<article class="history-card"><div class="card-top"><div><h3>${escapeHTML(w.name)}</h3><p class="muted">${escapeHTML(friendlyDate(w.date))} · ${exercises.length} exercise${exercises.length === 1 ? "" : "s"}</p></div><strong>${w.sessionRpe ? "RPE " + escapeHTML(w.sessionRpe) : ""}</strong></div>
+      ${exercises.map(e => `<p class="muted"><strong>${escapeHTML(e.name)}</strong> — ${(e.workingSets || []).filter(s => s.completed).length}/${(e.workingSets || []).length} working sets completed${top(e)}</p>${e.notes ? `<p class="hint">Note: ${escapeHTML(e.notes)}</p>` : ""}`).join("")}
+      ${w.notes ? `<p class="hint">${escapeHTML(w.notes)}</p>` : ""}</article>`;
+  }
+  async function renderHistory() {
+    const workouts = (await StrengthDB.getAll("workouts")).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""));
+    $("history-list").className = workouts.length ? "stack" : "stack empty-state";
+    $("history-list").innerHTML = workouts.length ? workouts.map(workoutCardHTML).join("") : "No completed workouts yet.";
+  }
+
+  /* ---------- Calendar ---------- */
+  const _now = new Date();
+  let calMonth = { y:_now.getFullYear(), m:_now.getMonth() }, calSelected = null;
+  function monthGrid(y, m) {
+    const cells = [];
+    for (let i = 0; i < new Date(y, m, 1).getDay(); i++) cells.push(null);
+    for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) cells.push(`${y}-${pad2(m + 1)}-${pad2(d)}`);
+    return cells;
+  }
+  async function renderCalendar() {
+    const workouts = await StrengthDB.getAll("workouts");
+    const byDate = {};
+    for (const w of workouts) if (w.date) (byDate[w.date] = byDate[w.date] || []).push(w);
+    const { y, m } = calMonth, prefix = `${y}-${pad2(m + 1)}-`, todayIso = today();
+    const monthDays = Object.keys(byDate).filter(d => d.startsWith(prefix));
+    const monthCount = monthDays.reduce((n, d) => n + byDate[d].length, 0);
+    $("cal-title").textContent = new Date(y, m, 1).toLocaleDateString(undefined, { month:"long", year:"numeric" });
+    $("cal-summary").textContent = monthCount ? `${monthCount} workout${monthCount === 1 ? "" : "s"} on ${monthDays.length} day${monthDays.length === 1 ? "" : "s"}` : "No workouts this month";
+    const dow = ["S", "M", "T", "W", "T", "F", "S"].map(d => `<span class="cal-dow" aria-hidden="true">${d}</span>`).join("");
+    const cells = monthGrid(y, m).map(iso => {
+      if (!iso) return `<span class="cal-blank"></span>`;
+      const list = byDate[iso] || [];
+      const marks = list.slice(0, 2).map(w => `<i class="cal-mark">${escapeHTML(w.program?.type || "")}</i>`).join("") + (list.length > 2 ? `<i class="cal-mark">+</i>` : "");
+      const label = `${friendlyDate(iso)}${list.length ? `, ${list.length} workout${list.length === 1 ? "" : "s"}` : ""}`;
+      return `<button class="cal-day${list.length ? " has" : ""}${iso === todayIso ? " today" : ""}${iso === calSelected ? " selected" : ""}" data-date="${iso}" aria-label="${escapeHTML(label)}"><span>${Number(iso.slice(8))}</span><span class="cal-marks">${marks}</span></button>`;
+    }).join("");
+    $("cal-grid").innerHTML = dow + cells;
+    const detail = $("cal-detail");
+    if (!calSelected) { detail.innerHTML = `<p class="hint">Tap a day to see its workouts.</p>`; return; }
+    const list = (byDate[calSelected] || []).sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+    detail.innerHTML = (list.length ? list.map(workoutCardHTML).join("") : `<div class="empty-state">No workouts logged on ${escapeHTML(friendlyDate(calSelected))}.</div>`)
+      + `<button class="button secondary" data-cal-action="log">Log a workout on this date</button>`;
+  }
+  function calShift(delta) {
+    const d = new Date(calMonth.y, calMonth.m + delta, 1);
+    calMonth = { y:d.getFullYear(), m:d.getMonth() };
+    calSelected = null;
+  }
+
+  function snapshotSummary(rec) {
+    const d = rec.data || {};
+    const workouts = Array.isArray(d.workouts) ? d.workouts : [];
+    const last = workouts.map(w => w.date || "").sort().at(-1);
+    return { workouts:workouts.length, exercises:(d.exercises || []).length, last,
+             text:`${workouts.length} workout${workouts.length === 1 ? "" : "s"} · ${(d.exercises || []).length} exercises${last ? " · last workout " + last : ""}` };
+  }
+  async function renderBackups() {
+    const backups = (await StrengthDB.getAll("backups")).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+    const safety = backups.filter(b => b.kind === "pre-restore").length;
+    $("snapshot-count").textContent = `${backups.length - safety} automatic snapshot${backups.length - safety === 1 ? "" : "s"}`
+      + (safety ? ` and ${safety} safety snapshot${safety === 1 ? "" : "s"}` : "") + " stored on this device.";
+    $("snapshot-list").innerHTML = backups.length ? backups.map(b => `
+      <div class="snapshot-row"><div><strong>${escapeHTML(new Date(b.createdAt).toLocaleString())}</strong>${b.kind === "pre-restore" ? ` <span class="badge">Before restore</span>` : ""}
+        <p class="muted">${escapeHTML(snapshotSummary(b).text)}</p></div>
+        <div class="set-tools"><button class="button small-button" data-snap-action="restore" data-id="${escapeHTML(b.id)}">Restore</button>
+        <button class="button small-button" data-snap-action="download" data-id="${escapeHTML(b.id)}">Download</button></div></div>`).join("")
+      : `<p class="muted">No snapshots yet. One is created each time you complete a workout.</p>`;
+  }
+  async function restoreSnapshot(id) {
+    const rec = await StrengthDB.get("backups", id);
+    if (!rec) { toast("Snapshot not found."); return; }
+    const data = StrengthDB.validateBackup({ app:"Strength Companion", formatVersion:1, data:rec.data });
+    const now = snapshotSummary({ data:{ workouts:await StrengthDB.getAll("workouts"), exercises:await StrengthDB.getAll("exercises") } });
+    const snap = snapshotSummary(rec);
+    if (!confirm(`Restore the snapshot from ${new Date(rec.createdAt).toLocaleString()}?\n\nIt contains ${snap.workouts} workout${snap.workouts === 1 ? "" : "s"}. Your current data (${now.workouts} workout${now.workouts === 1 ? "" : "s"}) will be replaced. A safety snapshot of the current data is saved first so you can undo this.`)) return;
+    await StrengthDB.snapshot("pre-restore");
+    await StrengthDB.replaceAll(data);
+    await refreshAll();
+    toast("Snapshot restored. A safety snapshot of your previous data was kept.");
+  }
+  async function downloadSnapshot(id) {
+    const rec = await StrengthDB.get("backups", id);
+    if (!rec) { toast("Snapshot not found."); return; }
+    downloadJSON(`strength-companion-snapshot-${rec.createdAt.replace(/[:.]/g,"-")}.json`, { app:"Strength Companion", formatVersion:1, exportedAt:rec.createdAt, data:rec.data });
+    toast("Snapshot downloaded. You can restore it from a file too.");
+  }
+
+  function openExerciseDialog(ex = null) {
+    $("exercise-form").dataset.editing = ex ? "yes" : "no";
+    $("exercise-dialog-title").textContent = ex ? "Edit exercise" : "Add exercise";
+    $("exercise-id").value = ex?.id || "";
+    $("exercise-name").value = ex?.name || "";
+    $("exercise-category").value = ex?.category || "";
+    $("exercise-equipment").value = ex?.equipment || "";
+    $("exercise-instructions").value = ex?.instructions || "";
+    $("exercise-sets").value = ex?.defaultSets || 5;
+    $("exercise-reps").value = ex?.defaultReps || 5;
+    $("exercise-bar").value = exerciseBar(ex) ?? "";
+    $("exercise-dialog").showModal();
+  }
+
+  async function completeWorkout() {
+    if (!currentWorkout.exercises.length) { toast("Add at least one exercise first."); return; }
+    completing = true; clearTimeout(draftTimer);
+    const completed = structuredClone(currentWorkout);
+    completed.name = $("workout-name").value.trim() || "Strength workout";
+    completed.date = $("workout-date").value || today();
+    completed.sessionRpe = $("workout-rpe").value;
+    completed.notes = $("workout-notes").value.trim();
+    completed.createdAt = new Date().toISOString();
+    completed.exercises.forEach(e => {
+      e.warmupSets = e.warmupSets.map(s=>({...s}));
+      e.workingSets = e.workingSets.map(s=>({...s}));
+    });
+    await StrengthDB.put("workouts", completed);
+    await loadLastNotes();
+    await clearDraft();
+    let progressNotes = [];
+    if (completed.program) { progressNotes = applyProgression(completed); await StrengthDB.put("programs", program); }
+    await StrengthDB.snapshot();
+    let backupResults = [];
+    try { backupResults = await runBackups(); } catch (err) { console.error(err); backupResults = ["backup failed"]; }
+    toast(`Workout saved. ${progressNotes.length ? "Next: " + progressNotes.join(", ") + ". " : ""}Backups: ${["local snapshot", ...backupResults].join(", ")}.`);
+    stopRest(); renderProgramPanel();
+    await renderHistory();
+    await renderBackups();
+    await startWorkout();
+  }
+
+  async function importExerciseFile() {
+    const file = $("exercise-import-file").files[0];
+    if (!file) { toast("Choose an exercise JSON file first."); return; }
+    const parsed = JSON.parse(await file.text());
+    const incoming = Array.isArray(parsed) ? parsed : parsed.exercises;
+    if (!Array.isArray(incoming)) throw new Error("Expected an array of exercises.");
+    let added = 0, updated = 0, skipped = 0;
+    const existing = await StrengthDB.getAll("exercises");
+    for (const raw of incoming) {
+      if (!raw || typeof raw.name !== "string" || !raw.name.trim()) { skipped++; continue; }
+      const byId = raw.id ? existing.find(x=>x.id===raw.id) : null;
+      const byName = existing.find(x=>x.name.toLowerCase()===raw.name.trim().toLowerCase());
+      const record = {
+        id: byId?.id || raw.id || uid(),
+        name: raw.name.trim(),
+        category: String(raw.category || ""),
+        equipment: String(raw.equipment || ""),
+        instructions: String(raw.instructions || ""),
+        defaultSets: Math.max(1,Math.min(20,Number(raw.defaultSets)||5)),
+        defaultReps: Math.max(1,Math.min(100,Number(raw.defaultReps)||5)),
+        barWeight: Object.hasOwn(raw, "barWeight") ? parseBar(raw.barWeight) : exerciseBar(byId)
+      };
+      if (byId) { await StrengthDB.put("exercises",record); updated++; }
+      else if (byName) skipped++;
+      else { await StrengthDB.put("exercises",record); existing.push(record); added++; }
+    }
+    $("exercise-import-file").value = "";
+    await renderExercises();
+    toast(`Import finished: ${added} added, ${updated} updated, ${skipped} skipped.`);
+  }
+
+  function bindEvents() {
+    document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
+    $("new-workout").addEventListener("click",()=>{
+      if(currentWorkout.exercises.length && !confirm("Discard the workout in progress and start a blank custom workout?")) return;
+      startWorkout();
+    });
+    $("add-exercise").addEventListener("click",async()=>{
+      const exercises = await StrengthDB.getAll("exercises");
+      $("picker-list").innerHTML = exercises.length ? exercises.sort((a,b)=>a.name.localeCompare(b.name)).map(ex=>`<button class="button" data-pick-exercise="${ex.id}">${escapeHTML(ex.name)} <span class="muted">(${escapeHTML(ex.category || "Other")})</span></button>`).join("") : `<p class="hint">No exercises in your library yet. Add one in the Exercises tab.</p>`;
+      $("picker-dialog").showModal();
+    });
+    $("create-exercise").addEventListener("click",()=>openExerciseDialog());
+    $("close-exercise-dialog").addEventListener("click",()=>$("exercise-dialog").close());
+    $("cancel-exercise").addEventListener("click",()=>$("exercise-dialog").close());
+    $("close-picker").addEventListener("click",()=>$("picker-dialog").close());
+    $("exercise-form").addEventListener("submit",async e=>{
+      e.preventDefault();
+      const id = $("exercise-id").value || uid();
+      const record = {id,name:$("exercise-name").value.trim(),category:$("exercise-category").value.trim(),equipment:$("exercise-equipment").value.trim(),instructions:$("exercise-instructions").value.trim(),defaultSets:Number($("exercise-sets").value),defaultReps:Number($("exercise-reps").value),barWeight:parseBar($("exercise-bar").value)};
+      await StrengthDB.put("exercises",record);
+      $("exercise-dialog").close(); await renderExercises(); toast("Exercise saved.");
+    });
+    $("exercise-list").addEventListener("click",async e=>{
+      const btn=e.target.closest("[data-edit-exercise]"); if(!btn)return;
+      const ex=await StrengthDB.get("exercises",btn.dataset.editExercise); if(ex)openExerciseDialog(ex);
+    });
+    $("picker-list").addEventListener("click",async e=>{
+      const btn=e.target.closest("[data-pick-exercise]"); if(!btn)return;
+      const ex=await StrengthDB.get("exercises",btn.dataset.pickExercise); if(ex)await addExerciseToWorkout(ex);
+    });
+    for (const evt of ["input","change"]) $("workout-exercises").addEventListener(evt,e=>{
+      const card=e.target.closest("[data-entry-id]"); if(card){syncEntryFromDOM(card);scheduleDraft();}
+    });
+    $("workout-exercises").addEventListener("change",e=>{
+      if(e.target.dataset.field!=="completed"||!e.target.checked||!program?.autoRest)return;
+      const row=e.target.closest(".set-row");
+      startRest(row?.dataset.type==="warmupSets"?program.restWarmup:program.restWorking);
+    });
+    $("program-panel").addEventListener("click",e=>{ if(e.target.closest("[data-action=start-program]")) startProgramWorkout().catch(err=>toast(`Could not start: ${err.message}`)); });
+    $("program-form").addEventListener("click",e=>{ if(e.target.closest("[data-action=save-program]")) saveProgramForm().catch(err=>toast(`Could not save: ${err.message}`)); });
+    $("view-calendar").addEventListener("click",async e=>{
+      const nav=e.target.closest("[data-cal-nav]"), day=e.target.closest("[data-date]"), act=e.target.closest("[data-cal-action]");
+      try{
+        if(nav){
+          if(nav.dataset.calNav==="today"){ const n=new Date(); calMonth={y:n.getFullYear(),m:n.getMonth()}; calSelected=today(); }
+          else calShift(nav.dataset.calNav==="next"?1:-1);
+          await renderCalendar();
+        } else if(day){ calSelected=day.dataset.date; await renderCalendar(); }
+        else if(act && calSelected){
+          switchView("workout"); $("workout-date").value=calSelected; scheduleDraft();
+          toast(`Workout date set to ${friendlyDate(calSelected)}.`);
+        }
+      }catch(err){ toast(`Calendar error: ${err.message}`); }
+    });
+    $("save-template").addEventListener("click",openSaveTemplateDialog);
+    $("pick-template").addEventListener("click",()=>openTemplatePicker().catch(err=>toast(`Could not load templates: ${err.message}`)));
+    $("close-template-dialog").addEventListener("click",()=>$("template-dialog").close());
+    $("cancel-template").addEventListener("click",()=>$("template-dialog").close());
+    $("close-template-picker").addEventListener("click",()=>$("template-picker-dialog").close());
+    $("template-form").addEventListener("submit",e=>{ e.preventDefault(); saveTemplate().catch(err=>toast(`Could not save template: ${err.message}`)); });
+    $("template-picker-list").addEventListener("click",async e=>{
+      const b=e.target.closest("[data-start-template]"); if(!b)return;
+      try{ if(await startTemplateWorkout(b.dataset.startTemplate)){ $("template-picker-dialog").close(); switchView("workout"); } }
+      catch(err){ toast(`Could not start template: ${err.message}`); }
+    });
+    $("template-list").addEventListener("click",async e=>{
+      const b=e.target.closest("[data-template-action]"); if(!b)return;
+      const id=b.dataset.id, action=b.dataset.templateAction;
+      try{
+        if(action==="start"){ if(await startTemplateWorkout(id)) switchView("workout"); }
+        if(action==="rename"){
+          const tpl=await StrengthDB.get("programs",id); if(!isTemplate(tpl))return;
+          const name=(prompt("Rename template",tpl.name)||"").trim(); if(!name||name===tpl.name)return;
+          await StrengthDB.put("programs",{...tpl,name:name.slice(0,60),updatedAt:new Date().toISOString()}); await renderTemplates(); toast("Template renamed.");
+        }
+        if(action==="delete"){
+          const tpl=await StrengthDB.get("programs",id); if(!isTemplate(tpl))return;
+          if(!confirm(`Delete template "${tpl.name}"? Past workouts are not affected.`))return;
+          await StrengthDB.remove("programs",id); await renderTemplates(); toast("Template deleted.");
+        }
+      }catch(err){ toast(`Template error: ${err.message}`); }
+    });
+    $("progress-exercise").addEventListener("change",renderProgress);
+    $("progress-metric").addEventListener("change",renderProgress);
+    $("plate-exercise").addEventListener("change",()=>{ setPlateBar(); updatePlateResult(); });
+    $("plate-target").addEventListener("input",updatePlateResult);
+    $("plate-bar").addEventListener("input",updatePlateResult);
+    $("plate-quick").addEventListener("click",e=>{ const b=e.target.closest("[data-plate-weight]"); if(b){ $("plate-target").value=b.dataset.plateWeight; updatePlateResult(); } });
+    $("plate-edit-settings").addEventListener("click",()=>switchView("settings"));
+    $("settings-plates").addEventListener("input",e=>{
+      const i=e.target.closest("[data-plate-count]"); if(!i)return;
+      const n=Math.min(99,Math.max(0,Math.floor(Number(i.value)||0)));
+      $("pcs-"+i.dataset.plateCount).textContent=`${Math.floor(n/2)} per side${n%2?" (1 spare)":""}`;
+    });
+    $("settings-plates").addEventListener("change",async()=>{
+      program.plateCounts=readPlateCounts();
+      try{ await StrengthDB.put("programs",program); toast("Plates saved."); }catch(err){ toast(`Could not save plates: ${err.message}`); }
+    });
+    $("reset-plates").addEventListener("click",async()=>{
+      if(!confirm("Reset plate counts to the defaults?"))return;
+      program.plateCounts={...DEFAULT_PLATE_COUNTS}; renderSettings();
+      try{ await StrengthDB.put("programs",program); toast("Plates reset."); }catch(err){ toast(`Could not save plates: ${err.message}`); }
+    });
+    $("set-bar").addEventListener("change",async()=>{
+      const v=Number($("set-bar").value);
+      if(!(v>=0)){ $("set-bar").value=program.barWeight; return; }
+      program.barWeight=v;
+      try{ await StrengthDB.put("programs",program); toast("Bar weight saved."); }catch(err){ toast(`Could not save: ${err.message}`); }
+    });
+    $("rest-add").addEventListener("click",()=>adjustRest(30));
+    $("rest-sub").addEventListener("click",()=>adjustRest(-30));
+    $("rest-skip").addEventListener("click",stopRest);
+    document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushDraft(); else tickRest(); });
+    window.addEventListener("pagehide",flushDraft);
+    for(const id of ["workout-name","workout-date","workout-rpe","workout-notes"]) for(const evt of ["input","change"]) $(id).addEventListener(evt,scheduleDraft);
+    $("save-backup-settings").addEventListener("click",()=>{
+      const next=readBackupForm();
+      if(next.cloudEnabled && !/^https:\/\//i.test(next.cloudUrl)){toast("Cloud URL must start with https://");return;}
+      saveCfg(next); renderBackupStatus(); toast("Backup settings saved.");
+    });
+    $("backup-now").addEventListener("click",async()=>{
+      saveCfg(readBackupForm());
+      try{const r=await runBackups(); renderBackupStatus(); toast(r.length?`Backup: ${r.join(", ")}.`:"Turn on file download or cloud backup first.");}
+      catch(err){toast(`Backup failed: ${err.message}`);}
+    });
+    $("test-cloud").addEventListener("click",async()=>{
+      saveCfg(readBackupForm());
+      try{await cloudPut("connection-test.json",{app:"Strength Companion",test:true,at:new Date().toISOString()}); toast("Cloud connection works.");}
+      catch(err){toast(`Cloud test failed: ${err.message}`);}
+    });
+    window.addEventListener("online",retryPendingCloud);
+    $("workout-exercises").addEventListener("click",e=>{
+      const btn=e.target.closest("[data-action]"); if(!btn)return;
+      const card=btn.closest("[data-entry-id]"); const entry=currentWorkout.exercises.find(x=>x.id===card.dataset.entryId); if(!entry)return;
+      syncEntryFromDOM(card);
+      const action=btn.dataset.action;
+      if(action==="plates"){ openPlates(entry.workingSets.find(s=>s.weight!=="")?.weight, entry.exerciseId); return; }
+      if(action==="remove-exercise") currentWorkout.exercises=currentWorkout.exercises.filter(x=>x.id!==entry.id);
+      if(action==="add-warmup") entry.warmupSets.push(newSet("",5,false,5));
+      if(action==="add-working") entry.workingSets.push(newSet(entry.workingSets.at(-1)?.weight ?? "",entry.defaultReps,false,entry.defaultReps));
+      if(action==="remove-working" && entry.workingSets.length>1) entry.workingSets.pop();
+      if(action==="adjust") { const delta=Number(btn.dataset.delta); entry.workingSets.forEach(s=>{if(s.weight!=="")s.weight=Math.max(0,Number(s.weight)+delta);}); }
+      renderWorkout();
+    });
+    $("complete-workout").addEventListener("click",async()=>{
+      try { await completeWorkout(); } catch(err) { completing = false; console.error(err); toast(`Could not save workout: ${err.message}`); }
+    });
+    $("import-exercises").addEventListener("click",async()=>{try{await importExerciseFile();}catch(err){toast(`Import failed: ${err.message}`);}});
+    $("snapshot-list").addEventListener("click",async e=>{
+      const b=e.target.closest("[data-snap-action]"); if(!b)return;
+      try{ if(b.dataset.snapAction==="restore") await restoreSnapshot(b.dataset.id); else await downloadSnapshot(b.dataset.id); await renderBackups(); }
+      catch(err){ console.error(err); toast(`Snapshot error: ${err.message}`); }
+    });
+    $("export-backup").addEventListener("click",async()=>{
+      const data=await StrengthDB.exportAll(); downloadJSON(`strength-companion-backup-${today()}.json`,data); toast("Backup export prepared.");
+    });
+    $("restore-backup").addEventListener("click",async()=>{
+      const file=$("restore-file").files[0]; if(!file){toast("Choose a backup file first.");return;}
+      if(!confirm("This replaces all current Strength Companion data. Continue?"))return;
+      try { const parsed=JSON.parse(await file.text()); const data=StrengthDB.validateBackup(parsed); await StrengthDB.snapshot("pre-restore"); await StrengthDB.replaceAll(data); $("restore-file").value=""; await refreshAll(); toast("Backup restored."); }
+      catch(err){toast(`Restore failed: ${err.message}`);}
+    });
+  }
+
+  async function refreshAll() {
+    program = await loadProgram();
+    await loadLastNotes();
+    renderProgramPanel();
+    await renderTemplates();
+    await renderExercises(); await renderHistory(); await renderBackups(); await renderCalendar(); renderWorkout();
+  }
+  async function init() {
+    try {
+      await StrengthDB.openDB();
+      $("db-status").textContent="Offline database ready";
+      const count=(await StrengthDB.getAll("exercises")).length;
+      if(!count) {
+        const starter=[
+          ["Barbell squat","Legs","Barbell"],["Bench press","Chest","Barbell"],["Barbell row","Back","Barbell"],["Overhead press","Shoulders","Barbell"],["Deadlift","Posterior chain","Barbell"]
+        ];
+        for(const [name,category,equipment] of starter) await StrengthDB.put("exercises",{id:uid(),name,category,equipment,instructions:"",defaultSets:5,defaultReps:5});
+      }
+      currentWorkout={id:uid(),date:today(),name:"Strength workout",sessionRpe:"",notes:"",exercises:[]};
+      $("workout-date").value=today();
+      bindEvents(); await refreshAll(); loadBackupForm(); retryPendingCloud(); await restoreDraft();
+      if("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(err=>console.warn("Service worker registration failed",err));
+      if(navigator.storage?.persist) navigator.storage.persist().then(granted=>console.info("Persistent storage:",granted));
+    } catch(err) {
+      $("db-status").textContent="Database error";
+      console.error(err); toast(`Startup failed: ${err.message}`);
+    }
+  }
+  document.addEventListener("DOMContentLoaded",init);
+})();

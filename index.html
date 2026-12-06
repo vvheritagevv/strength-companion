@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18232d">
+  <meta name="description" content="Offline strength training log">
+  <title>Strength Companion</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <p class="eyebrow">TRAINING LOG</p>
+      <h1>Strength Companion</h1>
+    </div>
+    <span id="db-status" class="status">Starting…</span>
+  </header>
+
+  <nav class="tabs" aria-label="Main navigation">
+    <button class="tab active" data-view="workout">Workout</button>
+    <button class="tab" data-view="program">Program</button>
+    <button class="tab" data-view="templates">Templates</button>
+    <button class="tab" data-view="exercises">Exercises</button>
+    <button class="tab" data-view="history">History</button>
+    <button class="tab" data-view="calendar">Calendar</button>
+    <button class="tab" data-view="progress">Progress</button>
+    <button class="tab" data-view="plates">Plates</button>
+    <button class="tab" data-view="settings">Settings</button>
+    <button class="tab" data-view="backup">Backup</button>
+  </nav>
+
+  <main>
+    <section id="view-workout" class="view active">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">CURRENT SESSION</p>
+          <h2>Workout</h2>
+        </div>
+        <div class="heading-actions"><button id="pick-template" class="button">From template</button><button id="new-workout" class="button secondary">Custom workout</button></div>
+      </div>
+      <div id="program-panel" class="panel"></div>
+      <div class="panel">
+        <label for="workout-name">Workout name</label>
+        <input id="workout-name" type="text" value="Strength workout" maxlength="80">
+        <div class="inline-fields">
+          <div>
+            <label for="workout-date">Date</label>
+            <input id="workout-date" type="date">
+          </div>
+          <div>
+            <label for="workout-rpe">Session RPE (optional)</label>
+            <input id="workout-rpe" type="number" min="1" max="10" step="0.5" placeholder="1–10">
+          </div>
+        </div>
+      </div>
+
+      <div class="section-heading compact">
+        <h3>Exercises</h3>
+        <div class="heading-actions"><button id="save-template" class="button secondary">Save as template</button><button id="add-exercise" class="button">Add exercise</button></div>
+      </div>
+      <div id="workout-exercises" class="stack empty-state">Add an exercise to start logging.</div>
+      <div class="panel">
+        <label for="workout-notes">Workout notes</label>
+        <textarea id="workout-notes" rows="3" placeholder="How did the session go?"></textarea>
+        <button id="complete-workout" class="button primary full">Complete workout &amp; create backup</button>
+        <p class="hint">Completing a workout saves it to history, creates a local snapshot, and runs your backup settings (file download and/or cloud upload).</p>
+      </div>
+    </section>
+
+    <section id="view-program" class="view">
+      <div class="section-heading"><div><p class="eyebrow">PLAN</p><h2>Program</h2></div></div>
+      <div id="program-form"></div>
+    </section>
+
+    <section id="view-templates" class="view">
+      <div class="section-heading"><div><p class="eyebrow">SAVED WORKOUTS</p><h2>Templates</h2></div></div>
+      <div id="template-list" class="stack empty-state">No templates yet. Build a workout, then tap Save as template.</div>
+      <p class="hint">Starting a template fills in your exercises, sets and reps, and uses the weights from the last time you did each exercise. To change a template, start it, edit the workout, and save it again with the same name.</p>
+    </section>
+
+    <section id="view-exercises" class="view">
+      <div class="section-heading">
+        <div><p class="eyebrow">LIBRARY</p><h2>Exercises</h2></div>
+        <button id="create-exercise" class="button">Add exercise</button>
+      </div>
+      <div id="exercise-list" class="stack"></div>
+      <div class="panel">
+        <h3>Import exercise library</h3>
+        <p class="hint">Import a Strength Companion exercise JSON file. Existing exercises with matching IDs are updated; matching names are skipped to avoid duplicates.</p>
+        <input id="exercise-import-file" type="file" accept=".json,application/json">
+        <button id="import-exercises" class="button secondary">Import exercises</button>
+      </div>
+    </section>
+
+    <section id="view-history" class="view">
+      <div class="section-heading"><div><p class="eyebrow">TRAINING RECORD</p><h2>History</h2></div></div>
+      <div id="history-list" class="stack empty-state">No completed workouts yet.</div>
+    </section>
+
+    <section id="view-calendar" class="view">
+      <div class="section-heading"><div><p class="eyebrow">SCHEDULE</p><h2>Calendar</h2></div><button class="button secondary" data-cal-nav="today">Today</button></div>
+      <div class="panel">
+        <div class="cal-head">
+          <button class="button small-button" data-cal-nav="prev" aria-label="Previous month">‹</button>
+          <div class="cal-titlebox"><strong id="cal-title"></strong><span id="cal-summary" class="muted"></span></div>
+          <button class="button small-button" data-cal-nav="next" aria-label="Next month">›</button>
+        </div>
+        <div id="cal-grid" class="cal-grid"></div>
+        <p class="hint">A or B marks a StrongLifts workout. A dot marks a custom or template workout.</p>
+      </div>
+      <div id="cal-detail" class="stack"></div>
+    </section>
+
+    <section id="view-progress" class="view">
+      <div class="section-heading"><div><p class="eyebrow">TRENDS</p><h2>Progress</h2></div></div>
+      <div class="panel">
+        <div class="inline-fields">
+          <div><label for="progress-exercise">Exercise</label><select id="progress-exercise"></select></div>
+          <div><label for="progress-metric">Show</label><select id="progress-metric"><option value="top">Top set weight</option><option value="e1rm">Estimated 1RM</option></select></div>
+        </div>
+        <div id="progress-chart" class="empty-state">Loading…</div>
+        <div id="progress-stats" class="stat-grid"></div>
+      </div>
+      <div class="panel"><h3>Recent sessions</h3><div id="progress-list"></div>
+        <p class="hint">Only checked working sets count. Warm-ups are ignored. Estimated 1RM uses the Epley formula.</p></div>
+    </section>
+
+    <section id="view-plates" class="view">
+      <div class="section-heading"><div><p class="eyebrow">LOADING</p><h2>Plate calculator</h2></div></div>
+      <div class="panel">
+        <label for="plate-exercise">Bar for exercise</label>
+        <select id="plate-exercise"></select>
+        <div class="inline-fields">
+          <div><label for="plate-target">Target weight (lb)</label><input id="plate-target" type="number" step="0.5" min="0" inputmode="decimal"></div>
+          <div><label for="plate-bar">Bar (lb)</label><input id="plate-bar" type="number" step="0.5" min="0" inputmode="decimal"></div>
+        </div>
+        <div id="plate-quick" class="set-tools"></div>
+      </div>
+      <div id="plate-result" class="panel"></div>
+      <div class="panel"><h3>Your plates</h3><p id="plate-summary" class="muted"></p>
+        <button id="plate-edit-settings" class="button secondary">Edit plates in Settings</button></div>
+    </section>
+
+    <section id="view-settings" class="view">
+      <div class="section-heading"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div>
+      <div class="panel">
+        <h3>Plates you own</h3>
+        <p class="hint">Enter how many plates of each size you have in total, counting both sides. The plate calculator only uses plates you have: an even number gives you pairs, so 4 plates means 2 per side.</p>
+        <div id="settings-plates"></div>
+        <button id="reset-plates" class="button secondary full">Reset to defaults</button>
+      </div>
+      <div class="panel">
+        <h3>Default bar</h3>
+        <label for="set-bar">Default bar weight (lb)</label>
+        <input id="set-bar" type="number" step="0.5" min="0" inputmode="decimal">
+        <p class="hint">Used when an exercise has no bar of its own. Set a different bar (a 15 lb curl bar, for example) on that exercise in the Exercises tab. Changes save automatically.</p>
+      </div>
+    </section>
+
+    <section id="view-backup" class="view">
+      <div class="section-heading"><div><p class="eyebrow">DATA SAFETY</p><h2>Backup &amp; restore</h2></div></div>
+      <div class="panel">
+        <h3>Full backup</h3>
+        <p class="hint">Export exercises, programs, settings, workout history, and backup metadata to a JSON file. Store a copy somewhere outside this device.</p>
+        <button id="export-backup" class="button primary full">Download full backup</button>
+      </div>
+      <div class="panel">
+        <h3>Restore full backup</h3>
+        <p class="warning-text">Restoring replaces the app's current data. A safety snapshot of your current data is saved first, so you can undo it from the snapshot list below.</p>
+        <input id="restore-file" type="file" accept=".json,application/json">
+        <button id="restore-backup" class="button danger">Restore selected backup</button>
+      </div>
+      <div class="panel">
+        <h3>Automatic backups after each workout</h3>
+        <label class="check-row"><input type="checkbox" id="cfg-auto-download"> Download a backup file to this device</label>
+        <label class="check-row"><input type="checkbox" id="cfg-cloud-enabled"> Upload a backup to the cloud</label>
+        <label for="cfg-cloud-url">Cloud folder URL (https)</label>
+        <input id="cfg-cloud-url" type="url" placeholder="https://example.com/remote.php/dav/files/me/strength" autocomplete="off">
+        <label for="cfg-cloud-auth">Authorization header (optional)</label>
+        <input id="cfg-cloud-auth" type="password" placeholder="Bearer xxxx  or  Basic base64..." autocomplete="off">
+        <p class="hint">Each backup is sent as an HTTP PUT of a JSON file to this folder (works with WebDAV such as Nextcloud, or your own endpoint). The server must allow CORS for PUT and Authorization. These settings stay on this device and are not included in exports. If you are offline, the upload retries automatically when you reconnect.</p>
+        <div class="set-tools">
+          <button id="save-backup-settings" class="button primary">Save settings</button>
+          <button id="test-cloud" class="button secondary">Test cloud</button>
+          <button id="backup-now" class="button">Back up now</button>
+        </div>
+        <div id="backup-status"></div>
+      </div>
+      <div class="panel">
+        <h3>Automatic snapshots</h3>
+        <p id="snapshot-count" class="hint">Loading…</p>
+        <div id="snapshot-list" class="stack"></div>
+        <p class="hint">The app keeps the latest 10 automatic snapshots on this device, plus the last 3 safety snapshots taken just before a restore. Snapshots don't protect against losing or clearing this device's browser data, so use Download or the backup options above to keep a copy elsewhere.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="exercise-dialog">
+    <form id="exercise-form" method="dialog">
+      <div class="dialog-heading"><h2 id="exercise-dialog-title">Add exercise</h2><button type="button" class="icon-button" id="close-exercise-dialog" aria-label="Close">×</button></div>
+      <input id="exercise-id" type="hidden">
+      <label for="exercise-name">Exercise name</label>
+      <input id="exercise-name" required maxlength="80" placeholder="e.g. Barbell squat">
+      <label for="exercise-category">Category</label>
+      <input id="exercise-category" maxlength="50" placeholder="e.g. Legs">
+      <label for="exercise-equipment">Equipment</label>
+      <input id="exercise-equipment" maxlength="80" placeholder="e.g. Barbell">
+      <label for="exercise-instructions">Notes, setup and form cues (optional)</label>
+      <textarea id="exercise-instructions" rows="3"></textarea>
+      <label for="exercise-bar">Bar weight (lb, optional)</label>
+      <input id="exercise-bar" type="number" step="0.5" min="0" max="200" inputmode="decimal" placeholder="Leave blank for the default bar">
+      <div class="inline-fields">
+        <div><label for="exercise-sets">Working sets</label><input id="exercise-sets" type="number" min="1" max="20" value="5" required></div>
+        <div><label for="exercise-reps">Target reps</label><input id="exercise-reps" type="number" min="1" max="100" value="5" required></div>
+      </div>
+      <div class="dialog-actions"><button type="button" class="button secondary" id="cancel-exercise">Cancel</button><button type="submit" class="button primary">Save exercise</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="template-dialog">
+    <form id="template-form" method="dialog">
+      <div class="dialog-heading"><h2>Save as template</h2><button type="button" class="icon-button" id="close-template-dialog" aria-label="Close">×</button></div>
+      <label for="template-name">Template name</label>
+      <input id="template-name" required maxlength="60" placeholder="e.g. Pull day">
+      <p class="hint">Saves the current exercises, sets, reps, warm-ups and weights. Using an existing name replaces that template.</p>
+      <div class="dialog-actions"><button type="button" class="button secondary" id="cancel-template">Cancel</button><button type="submit" class="button primary">Save template</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="template-picker-dialog">
+    <div class="dialog-heading"><h2>Start from template</h2><button type="button" class="icon-button" id="close-template-picker" aria-label="Close">×</button></div>
+    <div id="template-picker-list" class="stack"></div>
+  </dialog>
+
+  <dialog id="picker-dialog">
+    <div class="dialog-heading"><h2>Add to workout</h2><button type="button" class="icon-button" id="close-picker" aria-label="Close">×</button></div>
+    <div id="picker-list" class="stack"></div>
+  </dialog>
+
+  <div id="rest-timer" class="rest-timer" hidden>
+    <span class="rest-label">Rest</span><strong id="rest-time">0:00</strong>
+    <div class="rest-buttons"><button id="rest-sub" class="button small-button">−30s</button><button id="rest-add" class="button small-button">+30s</button><button id="rest-skip" class="button small-button">Skip</button></div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="js/storage.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
