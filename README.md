@@ -18,9 +18,12 @@ An offline-first strength training PWA built with plain HTML, CSS, and JavaScrip
 - StrongLifts 5x5 program: A/B rotation, auto warm-ups, +5 lb (+10 lb deadlift) progression, repeat on failure, deload after 3 failures
 - In-progress workout autosaves and is restored after a reload or app close
 - Progress chart per exercise (top set or estimated 1RM) and a plate calculator (lb) that uses the plates you own (set counts in Settings)
+- Ready-made exercise library for adjustable dumbbells, kettlebells, barbell and EZ-bar: `examples/exercises-library.json` (import it from the Exercises tab)
 - Custom workout templates: save any workout as a template, start it later with weights from your last session
 - Per-exercise notes: a notes box on every exercise in a workout, shown in history and progress, with last session's note as a reminder next time
 - Calendar view of workouts with per-day details and a shortcut to log a workout on a chosen date
+- Add-exercise picker can be filtered by category chips, equipment chips and a search box
+- Custom programs: build multi-day programs from your exercise library with double progression (work up a rep range, then add weight); switch the active program from the Workout tab or the Program tab; add exercises to a program day from a saved template
 - Rest timer (auto-starts when a set is checked, +/-30s, vibrate and beep)
 - Custom workouts via the Custom workout button
 - Snapshot restore: restore or download any automatic snapshot; a safety snapshot of your current data is taken before every restore

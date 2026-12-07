@@ -109,7 +109,7 @@
   function switchView(name) {
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.view === name));
     document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
-    if (name === "program") renderProgram();
+    if (name === "program") renderProgramTab();
     if (name === "templates") renderTemplates();
     if (name === "progress") renderProgress();
     if (name === "plates") renderPlates();
@@ -228,8 +228,10 @@
   function renderProgramPanel() {
     const host = $("program-panel");
     if (!host || !program) return;
+    const custom = customPrograms.find(p => p.id === activeProgramId);
+    if (custom) { renderCustomPanel(host, custom); return; }
     const lifts = SCHEDULE[program.next].map(([k, s, r]) => `${LIFTS[k].short} ${fmt(program.lifts[k].weight)} (${s}×${r})`).join(" · ");
-    host.innerHTML = `<p class="eyebrow">STRONGLIFTS 5×5</p><h3>Next: Workout ${program.next}</h3><p class="muted">${escapeHTML(lifts)}</p>
+    host.innerHTML = `${programSwitcherHTML()}<p class="eyebrow">STRONGLIFTS 5×5</p><h3>Next: Workout ${program.next}</h3><p class="muted">${escapeHTML(lifts)}</p>
       <button class="button primary full" data-action="start-program">Start workout ${program.next}</button>`;
   }
   function renderProgram() {
@@ -238,6 +240,7 @@
       <div><label for="pg-w-${k}">Weight (lb)</label><input id="pg-w-${k}" type="number" step="0.5" min="0" value="${p.lifts[k].weight}"></div>
       <div><label for="pg-i-${k}">Add on success</label><input id="pg-i-${k}" type="number" step="0.5" min="0" value="${p.lifts[k].inc}"></div></div>`).join("");
     host.innerHTML = `
+      <button class="button secondary small-button" data-pg-nav="list">← All programs</button>
       <div class="panel"><h3>Schedule</h3>
         <p class="muted">A: Squat 5×5, Bench 5×5, Row 5×5<br>B: Squat 5×5, Overhead press 5×5, Deadlift 1×5<br>Workouts alternate A and B.</p>
         <label for="pg-next">Next workout</label>
@@ -553,7 +556,9 @@
         </div></article>`).join("")
       : "No templates yet. Build a workout, then tap Save as template.";
   }
-  async function openTemplatePicker() {
+  async function openTemplatePicker(target = null) {
+    templatePickerTarget = target;
+    $("template-picker-title").textContent = target ? "Add template to this day" : "Start from template";
     const list = await loadTemplates();
     $("template-picker-list").innerHTML = list.length
       ? list.map(t => `<button class="button" data-start-template="${escapeHTML(t.id)}">${escapeHTML(t.name)} <span class="muted">(${t.exercises.length} exercises)</span></button>`).join("")
@@ -573,6 +578,338 @@
     return map;
   }
   async function loadLastNotes() { lastNotes = buildLastNotes(await StrengthDB.getAll("workouts")); }
+
+  /* ---------- Add-exercise picker: category + equipment filters, search ---------- */
+  const CATEGORY_ORDER = ["chest", "back", "shoulders", "arms", "legs", "posterior chain", "core", "full body"];
+  const EQUIPMENT_ORDER = ["barbell", "ez-bar", "dumbbell", "adjustable dumbbells", "kettlebell", "machine", "cable", "bodyweight"];
+  let pickerExercises = [], pickerCategory = "", pickerEquipment = "", pickerQuery = "";
+  const categoryLabel = ex => (ex.category || "").trim() || "Other";
+  const categoryKey = ex => categoryLabel(ex).toLowerCase();
+  const equipmentLabel = ex => (ex.equipment || "").trim() || "Other";
+  const equipmentKey = ex => equipmentLabel(ex).toLowerCase();
+  /* One entry per distinct value, in a sensible fixed order ("Other" last). */
+  function pickerFacet(exercises, labelOf, keyOf, order) {
+    const map = new Map();
+    for (const ex of exercises) {
+      const key = keyOf(ex);
+      const entry = map.get(key) || { key, label:labelOf(ex), count:0 };
+      entry.count++; map.set(key, entry);
+    }
+    const rank = k => k === "other" ? 200 : (order.indexOf(k) === -1 ? 100 : order.indexOf(k));
+    return [...map.values()].sort((a, b) => rank(a.key) - rank(b.key) || a.label.localeCompare(b.label));
+  }
+  function filterPickerExercises(exercises, { category = "", equipment = "", query = "" } = {}) {
+    const q = query.trim().toLowerCase();
+    return exercises.filter(ex => (!category || categoryKey(ex) === category)
+      && (!equipment || equipmentKey(ex) === equipment)
+      && (!q || ex.name.toLowerCase().includes(q) || (ex.equipment || "").toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  function renderPicker() {
+    const all = { category:pickerCategory, equipment:pickerEquipment, query:pickerQuery };
+    const cats = pickerFacet(pickerExercises, categoryLabel, categoryKey, CATEGORY_ORDER);
+    const equips = pickerFacet(pickerExercises, equipmentLabel, equipmentKey, EQUIPMENT_ORDER);
+    if (pickerCategory && !cats.some(c => c.key === pickerCategory)) pickerCategory = all.category = "";
+    if (pickerEquipment && !equips.some(c => c.key === pickerEquipment)) pickerEquipment = all.equipment = "";
+    /* Counts on each row reflect the other filters, so a chip never promises exercises that the other filters would hide. */
+    const catCounts = new Map(pickerFacet(filterPickerExercises(pickerExercises, { ...all, category:"" }), categoryLabel, categoryKey, []).map(c => [c.key, c.count]));
+    const eqCounts = new Map(pickerFacet(filterPickerExercises(pickerExercises, { ...all, equipment:"" }), equipmentLabel, equipmentKey, []).map(c => [c.key, c.count]));
+    const chip = (attr, key, label, count, selected) => `<button type="button" class="chip" ${attr}="${escapeHTML(key)}" aria-pressed="${selected}">${escapeHTML(label)} <span class="muted">${count}</span></button>`;
+    const row = (items, counts, attr, selectedKey) => chip(attr, "", "All", [...counts.values()].reduce((a, b) => a + b, 0), selectedKey === "")
+      + items.filter(c => counts.get(c.key) || c.key === selectedKey).map(c => chip(attr, c.key, c.label, counts.get(c.key) || 0, c.key === selectedKey)).join("");
+    $("picker-chips").innerHTML = row(cats, catCounts, "data-picker-cat", pickerCategory);
+    $("picker-equipment").innerHTML = row(equips, eqCounts, "data-picker-eq", pickerEquipment);
+    const list = filterPickerExercises(pickerExercises, all);
+    $("picker-list").innerHTML = !pickerExercises.length
+      ? `<p class="hint">No exercises in your library yet. Add one in the Exercises tab.</p>`
+      : list.length
+        ? list.map(ex => `<button class="button" data-pick-exercise="${escapeHTML(ex.id)}">${escapeHTML(ex.name)} <span class="muted">(${escapeHTML(categoryLabel(ex))}${ex.equipment ? " · " + escapeHTML(ex.equipment) : ""})</span></button>`).join("")
+        : `<p class="hint">No exercises match. Try another category or equipment, or clear the search.</p>`;
+  }
+
+  /* ---------- Custom programs (double progression) ---------- */
+  const isProgram = r => r && r.kind === "program" && Array.isArray(r.days);
+  let customPrograms = [], activeProgramId = "stronglifts", programScreen = { mode:"list" }, programDraft = null, pickerTarget = null;
+  const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
+
+  async function loadCustomPrograms() {
+    customPrograms = (await StrengthDB.getAll("programs")).filter(isProgram).sort((a, b) => a.name.localeCompare(b.name));
+    const rec = await StrengthDB.get("settings", "active-program");
+    activeProgramId = rec?.programId && customPrograms.some(p => p.id === rec.programId) ? rec.programId : "stronglifts";
+  }
+  async function setActiveProgram(id) {
+    activeProgramId = id;
+    await StrengthDB.put("settings", { id:"active-program", programId:id });
+  }
+  function newProgramDraft() {
+    return { id:`program-${uid()}`, kind:"program", name:"My program", createdAt:new Date().toISOString(), next:0, restWorking:120, restWarmup:60,
+             days:[{ id:uid(), name:"Day 1", exercises:[] }] };
+  }
+  /* Double progression: hit the top of the rep range on every set and the weight goes up; otherwise keep the weight and build reps. */
+  function nextDoubleProgression(pe, sets) {
+    if (!sets.some(s => s.completed)) return null;
+    const lifted = Math.max(0, ...sets.map(s => Number(s.weight) || 0));
+    const base = lifted > 0 ? lifted : (Number(pe.weight) || 0);
+    const allDone = sets.length >= pe.sets && sets.every(s => s.completed);
+    const reps = sets.map(s => Number(s.reps) || 0);
+    if (allDone && reps.every(r => r >= pe.repMax)) return { status:"increase", weight:base + (Number(pe.increment) || 0), lastReps:[] };
+    if (allDone && reps.every(r => r >= pe.repMin)) return { status:"build", weight:base, lastReps:reps };
+    return { status:"repeat", weight:base, lastReps:[] };
+  }
+  async function applyCustomProgression(workout) {
+    const rec = await StrengthDB.get("programs", workout.program.customId);
+    if (!isProgram(rec)) return [];
+    const all = rec.days.flatMap(d => d.exercises);
+    const notes = [];
+    for (const entry of workout.exercises) {
+      const pe = all.find(x => x.uid === entry.progUid);
+      if (!pe) continue;
+      const result = nextDoubleProgression(pe, entry.workingSets);
+      if (!result) continue;
+      pe.weight = result.weight > 0 ? result.weight : pe.weight;
+      pe.lastReps = result.lastReps;
+      if (result.status === "increase") notes.push(`${pe.name} → ${fmt(pe.weight)}`);
+    }
+    const at = rec.days.findIndex(d => d.id === workout.program.dayId);
+    rec.next = ((at === -1 ? Number(workout.program.dayIndex) || 0 : at) + 1) % rec.days.length;
+    rec.updatedAt = new Date().toISOString();
+    await StrengthDB.put("programs", rec);
+    return notes;
+  }
+  function entryFromProgramExercise(pe, ex) {
+    const weight = pe.weight ?? "";
+    const bar = barFor(ex);
+    const warm = pe.warmup && Number(pe.weight) > bar ? warmupsFor(Number(pe.weight), bar, program?.rounding || 2.5).map(x => newSet(x.w, x.r, false, x.r)) : [];
+    const working = Array.from({ length:pe.sets }, (_, i) => newSet(weight, clampInt(pe.lastReps?.[i] || pe.repMin, 1, 200), false, pe.repMax));
+    return { id:uid(), exerciseId:ex.id, name:ex.name, category:ex.category || "", equipment:ex.equipment || "", instructions:ex.instructions || "",
+             barWeight:exerciseBar(ex), notes:"", defaultSets:pe.sets, defaultReps:pe.repMax, repRange:[pe.repMin, pe.repMax], progUid:pe.uid,
+             warmupSets:warm, workingSets:working };
+  }
+  async function startCustomDay(dayIndex) {
+    const rec = customPrograms.find(p => p.id === activeProgramId);
+    const day = rec?.days[dayIndex];
+    if (!day) { toast("No active program."); return false; }
+    if (currentWorkout.exercises.length && !confirm("Replace the workout in progress?")) return false;
+    const library = await StrengthDB.getAll("exercises");
+    const entries = [];
+    let skipped = 0;
+    for (const pe of day.exercises) {
+      const ex = library.find(e => e.id === pe.exerciseId) || library.find(e => e.name.toLowerCase() === String(pe.name).toLowerCase());
+      if (!ex) { skipped++; continue; }
+      entries.push(entryFromProgramExercise(pe, ex));
+    }
+    if (!entries.length) { toast("None of this day's exercises are in your library anymore."); return false; }
+    completing = false;
+    currentWorkout = { id:uid(), date:today(), name:`${rec.name}: ${day.name}`.slice(0, 80), sessionRpe:"", notes:"",
+      program:{ id:"custom", customId:rec.id, day:day.name, dayId:day.id, dayIndex, rest:{ working:rec.restWorking, warmup:rec.restWarmup } }, exercises:entries };
+    $("workout-name").value = currentWorkout.name;
+    $("workout-date").value = currentWorkout.date;
+    $("workout-rpe").value = ""; $("workout-notes").value = "";
+    renderWorkout();
+    toast(skipped ? `${day.name} ready. ${skipped} missing exercise${skipped === 1 ? "" : "s"} skipped.` : `${day.name} ready. Check each set when done.`);
+    return true;
+  }
+  function programSwitcherHTML() {
+    if (!customPrograms.length) return "";
+    const options = [["stronglifts", "StrongLifts 5×5"], ...customPrograms.map(p => [p.id, p.name])]
+      .map(([id, name]) => `<option value="${escapeHTML(id)}"${id === activeProgramId ? " selected" : ""}>${escapeHTML(name)}</option>`).join("");
+    return `<label for="program-switch">Program</label><select id="program-switch" data-action="switch-program">${options}</select>`;
+  }
+  function renderCustomPanel(host, rec) {
+    const idx = Math.min(Math.max(Number(rec.next) || 0, 0), rec.days.length - 1);
+    const day = rec.days[idx];
+    const summary = day.exercises.map(pe => `${pe.name} ${pe.sets}×${pe.repMin}–${pe.repMax}${pe.weight ? " @ " + fmt(pe.weight) : ""}`).join(" · ");
+    const others = rec.days.map((d, i) => i === idx ? "" : `<button class="button small-button" data-action="start-day" data-day="${i}">${escapeHTML(d.name)}</button>`).join("");
+    host.innerHTML = `${programSwitcherHTML()}<p class="eyebrow">${escapeHTML(rec.name.toUpperCase())}</p><h3>Next: ${escapeHTML(day.name)}</h3><p class="muted">${escapeHTML(summary)}</p>
+      <button class="button primary full" data-action="start-day" data-day="${idx}">Start ${escapeHTML(day.name)}</button>
+      ${others ? `<div class="set-tools"><span class="muted">Or start:</span>${others}</div>` : ""}`;
+  }
+
+  /* ----- Programs tab ----- */
+  function renderProgramTab() {
+    $("new-program").hidden = programScreen.mode !== "list";
+    if (programScreen.mode === "stronglifts") renderProgram();
+    else if (programScreen.mode === "edit" && programDraft) renderProgramEditor();
+    else renderProgramList();
+  }
+  function renderProgramList() {
+    const badge = id => id === activeProgramId ? ` <span class="badge">Active</span>` : "";
+    const activate = id => id === activeProgramId ? "" : `<button class="button primary small-button" data-pg-activate="${escapeHTML(id)}">Make active</button>`;
+    const sl = `<article class="exercise-card"><h3>StrongLifts 5×5${badge("stronglifts")}</h3>
+      <p class="muted">A: Squat, Bench, Row · B: Squat, Overhead press, Deadlift. Adds weight after every successful workout.</p>
+      <div class="set-tools">${activate("stronglifts")}<button class="button small-button" data-pg-nav="stronglifts">Settings</button></div></article>`;
+    const customs = customPrograms.map(p => `<article class="exercise-card"><h3>${escapeHTML(p.name)}${badge(p.id)}</h3>
+      <p class="muted">${p.days.length} day${p.days.length === 1 ? "" : "s"}: ${escapeHTML(p.days.map(d => d.name).join(", "))}. Double progression.</p>
+      <div class="set-tools">${activate(p.id)}<button class="button small-button" data-pg-edit="${escapeHTML(p.id)}">Edit</button>
+        <button class="button small-button" data-pg-dup="${escapeHTML(p.id)}">Duplicate</button>
+        <button class="button small-button danger" data-pg-delete="${escapeHTML(p.id)}">Delete</button></div></article>`).join("");
+    $("program-form").innerHTML = `<div class="stack">${sl}${customs}</div>
+      <p class="hint">The active program is the one the Workout tab offers to start. Each program keeps its own weights, so you can switch back and forth without losing progress.</p>`;
+  }
+  const peFieldHTML = (label, field, value, attrs = "") => `<div><label>${label}</label><input type="number" data-pe-field="${field}" value="${value ?? ""}" ${attrs}></div>`;
+  function renderProgramEditor() {
+    const d = programDraft;
+    const days = d.days.map((day, di) => `<div class="panel day-card" data-day="${di}">
+      <div class="card-top"><input class="day-name" data-pe="day-name" value="${escapeHTML(day.name)}" maxlength="40" aria-label="Day name">
+        <button class="button small-button danger" data-pe-action="remove-day"${d.days.length < 2 ? " disabled" : ""}>Remove day</button></div>
+      ${day.exercises.length ? day.exercises.map((ex, ei) => `<div class="pe-ex" data-ex="${ei}">
+        <div class="card-top"><strong>${escapeHTML(ex.name)}</strong><div class="set-tools">
+          <button class="button small-button" data-pe-action="ex-up" aria-label="Move up">↑</button><button class="button small-button" data-pe-action="ex-down" aria-label="Move down">↓</button>
+          <button class="button small-button danger" data-pe-action="remove-ex">Remove</button></div></div>
+        <div class="inline-fields">
+          ${peFieldHTML("Sets", "sets", ex.sets, 'min="1" max="20" step="1"')}
+          ${peFieldHTML("Weight (lb)", "weight", ex.weight, 'min="0" step="0.5" placeholder="Set it first workout"')}
+          ${peFieldHTML("Min reps", "repMin", ex.repMin, 'min="1" max="100" step="1"')}
+          ${peFieldHTML("Max reps", "repMax", ex.repMax, 'min="1" max="100" step="1"')}
+          ${peFieldHTML("Add on success (lb)", "increment", ex.increment, 'min="0" step="0.5"')}
+        </div>
+        <label class="check-row"><input type="checkbox" data-pe-field="warmup"${ex.warmup ? " checked" : ""}> Add warm-up sets</label></div>`).join("") : `<p class="muted">No exercises yet.</p>`}
+      <div class="set-tools"><button class="button secondary" data-pe-action="add-exercise">Add exercise</button>
+        <button class="button secondary" data-pe-action="add-template">Add from template</button></div></div>`).join("");
+    $("program-form").innerHTML = `
+      <button class="button secondary small-button" data-pe-action="cancel">← All programs</button>
+      <div class="panel"><label for="pe-name">Program name</label><input id="pe-name" value="${escapeHTML(d.name)}" maxlength="60">
+        <div class="inline-fields"><div><label for="pe-rest-work">Rest after working set (s)</label><input id="pe-rest-work" type="number" min="10" step="5" value="${d.restWorking}"></div>
+        <div><label for="pe-rest-warm">Rest after warm-up (s)</label><input id="pe-rest-warm" type="number" min="10" step="5" value="${d.restWarmup}"></div></div>
+        <p class="hint">Double progression: you work within a rep range. Reach the max reps on every set and the weight goes up by "Add on success" next time. Until then you keep the weight and try to beat your reps. Days run in order and repeat.</p></div>
+      ${days}
+      <button class="button secondary full" data-pe-action="add-day">Add day</button>
+      <button class="button primary full" data-pe-action="save">Save program</button>`;
+  }
+  function validateProgramDraft(d) {
+    if (!d.name.trim()) return "Give the program a name.";
+    for (const day of d.days) {
+      if (!day.name.trim()) return "Give every day a name.";
+      if (!day.exercises.length) return `${day.name} needs at least one exercise.`;
+      for (const ex of day.exercises) {
+        const sets = Number(ex.sets), min = Number(ex.repMin), max = Number(ex.repMax), inc = Number(ex.increment);
+        if (!(sets >= 1 && sets <= 20)) return `${ex.name}: sets must be 1 to 20.`;
+        if (!(min >= 1 && max >= min && max <= 100)) return `${ex.name}: max reps must be at least min reps.`;
+        if (ex.weight !== null && !(Number(ex.weight) >= 0)) return `${ex.name}: weight can't be negative.`;
+        if (!(inc >= 0 && inc <= 100)) return `${ex.name}: "Add on success" must be 0 to 100.`;
+      }
+    }
+    if (!(Number(d.restWorking) >= 10 && Number(d.restWarmup) >= 10)) return "Rest times must be at least 10 seconds.";
+    return null;
+  }
+  function normalizeProgramDraft(d) {
+    return { ...d, name:d.name.trim().slice(0, 60), updatedAt:new Date().toISOString(),
+      restWorking:clampInt(d.restWorking, 10, 900), restWarmup:clampInt(d.restWarmup, 10, 900),
+      next:Math.min(Math.max(Number(d.next) || 0, 0), d.days.length - 1),
+      days:d.days.map(day => ({ ...day, name:day.name.trim().slice(0, 40), exercises:day.exercises.map(ex => ({ ...ex,
+        sets:clampInt(ex.sets, 1, 20), repMin:clampInt(ex.repMin, 1, 100), repMax:clampInt(ex.repMax, 1, 100),
+        weight:ex.weight === null || ex.weight === "" ? null : Number(ex.weight), increment:Number(ex.increment) || 0, lastReps:ex.lastReps || [] })) })) };
+  }
+  let templatePickerTarget = null;
+  function newProgramExercise(ex, { sets, repMax, weight, warmup }) {
+    const max = clampInt(repMax || 10, 1, 100);
+    return { uid:uid(), exerciseId:ex.id, name:ex.name, sets:clampInt(sets || 3, 1, 20), repMin:Math.max(1, Math.round(max * 0.7)), repMax:max,
+             weight:weight > 0 ? weight : null, increment:5, warmup:warmup ?? /barbell|ez/i.test(ex.equipment || ""), lastReps:[] };
+  }
+  /* Weight comes from the last time you did the exercise, else the template's weight. */
+  function programExerciseFromTemplate(te, ex, prev) {
+    const prevW = prev?.workingSets?.length ? Number(prev.workingSets.at(-1).weight) : NaN;
+    return newProgramExercise(ex, { sets:te.sets || ex.defaultSets, repMax:te.reps || ex.defaultReps,
+      weight:prevW > 0 ? prevW : Number(te.weight), warmup:(te.warmups?.length > 0) || /barbell|ez/i.test(ex.equipment || "") });
+  }
+  async function addTemplateToProgramDay(templateId, dayIndex) {
+    const tpl = await StrengthDB.get("programs", templateId);
+    const day = programDraft?.days[dayIndex];
+    if (!isTemplate(tpl) || !day) { toast("Could not add that template."); return; }
+    const [library, workouts] = await Promise.all([StrengthDB.getAll("exercises"), StrengthDB.getAll("workouts")]);
+    const last = latestEntries(workouts);
+    let added = 0, skipped = 0;
+    for (const te of tpl.exercises) {
+      const ex = library.find(e => e.id === te.exerciseId) || library.find(e => e.name.toLowerCase() === String(te.name).toLowerCase());
+      if (!ex) { skipped++; continue; }
+      day.exercises.push(programExerciseFromTemplate(te, ex, last[ex.id]));
+      added++;
+    }
+    renderProgramEditor();
+    toast(added ? `Added ${added} exercise${added === 1 ? "" : "s"} from ${tpl.name}${skipped ? `. ${skipped} missing from your library skipped` : ""}.` : "None of that template's exercises are in your library anymore.");
+  }
+  async function addExerciseToProgramDraft(ex) {
+    const target = pickerTarget;
+    pickerTarget = null;
+    $("picker-dialog").close();
+    const day = programDraft?.days[target?.dayIndex];
+    if (!day) return;
+    const last = latestEntries(await StrengthDB.getAll("workouts"))[ex.id];
+    const lastW = last?.workingSets?.length ? Number(last.workingSets.at(-1).weight) : NaN;
+    const repMax = clampInt(ex.defaultReps || 10, 1, 100);
+    day.exercises.push(newProgramExercise(ex, { sets:ex.defaultSets, repMax, weight:lastW }));
+    renderProgramEditor();
+  }
+  function handleProgramEditorInput(t) {
+    const d = programDraft;
+    if (programScreen.mode !== "edit" || !d) return;
+    if (t.id === "pe-name") d.name = t.value;
+    else if (t.id === "pe-rest-work") d.restWorking = Number(t.value);
+    else if (t.id === "pe-rest-warm") d.restWarmup = Number(t.value);
+    else if (t.dataset.pe === "day-name") d.days[t.closest(".day-card").dataset.day].name = t.value;
+    else if (t.dataset.peField) {
+      const ex = d.days[t.closest(".day-card").dataset.day].exercises[t.closest(".pe-ex").dataset.ex];
+      const f = t.dataset.peField;
+      if (ex) ex[f] = f === "warmup" ? t.checked : f === "weight" ? (t.value === "" ? null : Number(t.value)) : Number(t.value);
+    }
+  }
+  async function handleProgramClick(e) {
+    const nav = e.target.closest("[data-pg-nav]"), act = e.target.closest("[data-pg-activate]"), edit = e.target.closest("[data-pg-edit]"),
+          dup = e.target.closest("[data-pg-dup]"), del = e.target.closest("[data-pg-delete]"), pe = e.target.closest("[data-pe-action]");
+    if (nav) { programScreen = { mode:nav.dataset.pgNav }; programDraft = null; renderProgramTab(); return; }
+    if (act) { await setActiveProgram(act.dataset.pgActivate); renderProgramTab(); renderProgramPanel(); toast("Active program changed."); return; }
+    if (edit) { const rec = customPrograms.find(p => p.id === edit.dataset.pgEdit); if (rec) { programDraft = structuredClone(rec); programScreen = { mode:"edit" }; renderProgramTab(); } return; }
+    if (dup) {
+      const rec = customPrograms.find(p => p.id === dup.dataset.pgDup); if (!rec) return;
+      const copy = structuredClone(rec);
+      copy.id = `program-${uid()}`; copy.name = `${rec.name} copy`.slice(0, 60); copy.createdAt = new Date().toISOString();
+      copy.days.forEach(day => { day.id = uid(); day.exercises.forEach(x => { x.uid = uid(); }); });
+      await StrengthDB.put("programs", copy); await loadCustomPrograms(); renderProgramTab(); toast("Program duplicated."); return;
+    }
+    if (del) {
+      const rec = customPrograms.find(p => p.id === del.dataset.pgDelete); if (!rec) return;
+      if (!confirm(`Delete "${rec.name}"? Past workouts are not affected.`)) return;
+      await StrengthDB.remove("programs", rec.id);
+      if (activeProgramId === rec.id) await setActiveProgram("stronglifts");
+      await loadCustomPrograms(); renderProgramTab(); renderProgramPanel(); toast("Program deleted."); return;
+    }
+    if (!pe || !programDraft) return;
+    const d = programDraft, action = pe.dataset.peAction;
+    const dayEl = pe.closest(".day-card"), exEl = pe.closest(".pe-ex");
+    const di = dayEl ? Number(dayEl.dataset.day) : -1, ei = exEl ? Number(exEl.dataset.ex) : -1;
+    if (action === "cancel") { programScreen = { mode:"list" }; programDraft = null; renderProgramTab(); return; }
+    if (action === "add-day") { d.days.push({ id:uid(), name:`Day ${d.days.length + 1}`, exercises:[] }); renderProgramEditor(); return; }
+    if (action === "remove-day" && d.days.length > 1) {
+      if (d.days[di].exercises.length && !confirm(`Remove ${d.days[di].name} and its exercises?`)) return;
+      d.days.splice(di, 1); renderProgramEditor(); return;
+    }
+    if (action === "add-exercise") { await openPicker({ dayIndex:di }); return; }
+    if (action === "add-template") { await openTemplatePicker({ dayIndex:di }); return; }
+    if (action === "remove-ex") { d.days[di].exercises.splice(ei, 1); renderProgramEditor(); return; }
+    if (action === "ex-up" || action === "ex-down") {
+      const list = d.days[di].exercises, to = action === "ex-up" ? ei - 1 : ei + 1;
+      if (to >= 0 && to < list.length) { [list[ei], list[to]] = [list[to], list[ei]]; renderProgramEditor(); }
+      return;
+    }
+    if (action === "save") {
+      const problem = validateProgramDraft(d);
+      if (problem) { toast(problem); return; }
+      const isNew = !customPrograms.some(p => p.id === d.id);
+      await StrengthDB.put("programs", normalizeProgramDraft(d));
+      await loadCustomPrograms();
+      programScreen = { mode:"list" }; programDraft = null;
+      if (isNew && confirm(`Saved. Make "${d.name.trim()}" your active program?`)) await setActiveProgram(d.id);
+      renderProgramTab(); renderProgramPanel(); toast("Program saved.");
+    }
+  }
+  async function openPicker(target) {
+    pickerTarget = target;
+    pickerExercises = await StrengthDB.getAll("exercises");
+    pickerCategory = ""; pickerEquipment = ""; pickerQuery = ""; $("picker-search").value = "";
+    renderPicker();
+    $("picker-dialog").showModal();
+    $("picker-list").scrollTop = 0;
+  }
 
   /* ---------- Rest timer ---------- */
   let timerEnd = 0, timerInt = null, audioCtx = null;
@@ -679,7 +1016,7 @@
           ${entry.warmupSets.length ? renderSetRows(entry,"warmupSets") : `<p class="muted">No warm-up sets added.</p>`}
           <div class="set-tools"><button class="button small-button" data-action="add-warmup">Add warm-up set</button></div>
         </div>
-        <div class="set-section"><h4>Working sets · target ${entry.defaultSets} × ${entry.defaultReps}</h4>
+        <div class="set-section"><h4>Working sets · target ${entry.defaultSets} × ${entry.repRange ? entry.repRange[0] + "–" + entry.repRange[1] : entry.defaultReps}</h4>
           ${renderSetRows(entry,"workingSets")}
           <div class="set-tools">
             <button class="button small-button" data-action="add-working">Add set</button>
@@ -849,7 +1186,8 @@
     await loadLastNotes();
     await clearDraft();
     let progressNotes = [];
-    if (completed.program) { progressNotes = applyProgression(completed); await StrengthDB.put("programs", program); }
+    if (completed.program?.id === "stronglifts") { progressNotes = applyProgression(completed); await StrengthDB.put("programs", program); }
+    else if (completed.program?.id === "custom") { progressNotes = await applyCustomProgression(completed); await loadCustomPrograms(); }
     await StrengthDB.snapshot();
     let backupResults = [];
     try { backupResults = await runBackups(); } catch (err) { console.error(err); backupResults = ["backup failed"]; }
@@ -897,11 +1235,17 @@
       if(currentWorkout.exercises.length && !confirm("Discard the workout in progress and start a blank custom workout?")) return;
       startWorkout();
     });
-    $("add-exercise").addEventListener("click",async()=>{
-      const exercises = await StrengthDB.getAll("exercises");
-      $("picker-list").innerHTML = exercises.length ? exercises.sort((a,b)=>a.name.localeCompare(b.name)).map(ex=>`<button class="button" data-pick-exercise="${ex.id}">${escapeHTML(ex.name)} <span class="muted">(${escapeHTML(ex.category || "Other")})</span></button>`).join("") : `<p class="hint">No exercises in your library yet. Add one in the Exercises tab.</p>`;
-      $("picker-dialog").showModal();
+    $("add-exercise").addEventListener("click",()=>openPicker(null));
+    $("picker-dialog").addEventListener("close",()=>{ pickerTarget=null; });
+    $("picker-chips").addEventListener("click",e=>{
+      const chip=e.target.closest("[data-picker-cat]"); if(!chip)return;
+      pickerCategory=chip.dataset.pickerCat; renderPicker();
     });
+    $("picker-equipment").addEventListener("click",e=>{
+      const chip=e.target.closest("[data-picker-eq]"); if(!chip)return;
+      pickerEquipment=chip.dataset.pickerEq; renderPicker();
+    });
+    $("picker-search").addEventListener("input",()=>{ pickerQuery=$("picker-search").value; renderPicker(); });
     $("create-exercise").addEventListener("click",()=>openExerciseDialog());
     $("close-exercise-dialog").addEventListener("click",()=>$("exercise-dialog").close());
     $("cancel-exercise").addEventListener("click",()=>$("exercise-dialog").close());
@@ -919,7 +1263,7 @@
     });
     $("picker-list").addEventListener("click",async e=>{
       const btn=e.target.closest("[data-pick-exercise]"); if(!btn)return;
-      const ex=await StrengthDB.get("exercises",btn.dataset.pickExercise); if(ex)await addExerciseToWorkout(ex);
+      const ex=await StrengthDB.get("exercises",btn.dataset.pickExercise); if(ex){ if(pickerTarget) await addExerciseToProgramDraft(ex); else await addExerciseToWorkout(ex); }
     });
     for (const evt of ["input","change"]) $("workout-exercises").addEventListener(evt,e=>{
       const card=e.target.closest("[data-entry-id]"); if(card){syncEntryFromDOM(card);scheduleDraft();}
@@ -927,9 +1271,22 @@
     $("workout-exercises").addEventListener("change",e=>{
       if(e.target.dataset.field!=="completed"||!e.target.checked||!program?.autoRest)return;
       const row=e.target.closest(".set-row");
-      startRest(row?.dataset.type==="warmupSets"?program.restWarmup:program.restWorking);
+      const r=currentWorkout.program?.rest;
+      startRest(row?.dataset.type==="warmupSets"?(r?.warmup??program.restWarmup):(r?.working??program.restWorking));
     });
-    $("program-panel").addEventListener("click",e=>{ if(e.target.closest("[data-action=start-program]")) startProgramWorkout().catch(err=>toast(`Could not start: ${err.message}`)); });
+    $("program-panel").addEventListener("click",e=>{
+      if(e.target.closest("[data-action=start-program]")) startProgramWorkout().catch(err=>toast(`Could not start: ${err.message}`));
+      const day=e.target.closest("[data-action=start-day]");
+      if(day) startCustomDay(Number(day.dataset.day)).catch(err=>toast(`Could not start: ${err.message}`));
+    });
+    $("program-panel").addEventListener("change",async e=>{
+      const sel=e.target.closest("[data-action=switch-program]"); if(!sel)return;
+      try{ await setActiveProgram(sel.value); renderProgramPanel(); toast("Active program changed."); }
+      catch(err){ toast(`Could not switch program: ${err.message}`); }
+    });
+    $("new-program").addEventListener("click",()=>{ programDraft=newProgramDraft(); programScreen={mode:"edit"}; renderProgramTab(); });
+    $("program-form").addEventListener("click",e=>{ handleProgramClick(e).catch(err=>{ console.error(err); toast(`Program error: ${err.message}`); }); });
+    for(const evt of ["input","change"]) $("program-form").addEventListener(evt,e=>handleProgramEditorInput(e.target));
     $("program-form").addEventListener("click",e=>{ if(e.target.closest("[data-action=save-program]")) saveProgramForm().catch(err=>toast(`Could not save: ${err.message}`)); });
     $("view-calendar").addEventListener("click",async e=>{
       const nav=e.target.closest("[data-cal-nav]"), day=e.target.closest("[data-date]"), act=e.target.closest("[data-cal-action]");
@@ -950,9 +1307,15 @@
     $("close-template-dialog").addEventListener("click",()=>$("template-dialog").close());
     $("cancel-template").addEventListener("click",()=>$("template-dialog").close());
     $("close-template-picker").addEventListener("click",()=>$("template-picker-dialog").close());
+    $("template-picker-dialog").addEventListener("close",()=>{ templatePickerTarget=null; });
     $("template-form").addEventListener("submit",e=>{ e.preventDefault(); saveTemplate().catch(err=>toast(`Could not save template: ${err.message}`)); });
     $("template-picker-list").addEventListener("click",async e=>{
       const b=e.target.closest("[data-start-template]"); if(!b)return;
+      if(templatePickerTarget){
+        const target=templatePickerTarget; templatePickerTarget=null; $("template-picker-dialog").close();
+        addTemplateToProgramDay(b.dataset.startTemplate,target.dayIndex).catch(err=>toast(`Could not add template: ${err.message}`));
+        return;
+      }
       try{ if(await startTemplateWorkout(b.dataset.startTemplate)){ $("template-picker-dialog").close(); switchView("workout"); } }
       catch(err){ toast(`Could not start template: ${err.message}`); }
     });
@@ -1057,6 +1420,7 @@
 
   async function refreshAll() {
     program = await loadProgram();
+    await loadCustomPrograms();
     await loadLastNotes();
     renderProgramPanel();
     await renderTemplates();

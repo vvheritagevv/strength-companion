@@ -71,7 +71,7 @@
     </section>
 
     <section id="view-program" class="view">
-      <div class="section-heading"><div><p class="eyebrow">PLAN</p><h2>Program</h2></div></div>
+      <div class="section-heading"><div><p class="eyebrow">PLAN</p><h2>Programs</h2></div><button id="new-program" class="button">New program</button></div>
       <div id="program-form"></div>
     </section>
 
@@ -231,12 +231,19 @@
   </dialog>
 
   <dialog id="template-picker-dialog">
-    <div class="dialog-heading"><h2>Start from template</h2><button type="button" class="icon-button" id="close-template-picker" aria-label="Close">×</button></div>
+    <div class="dialog-heading"><h2 id="template-picker-title">Start from template</h2><button type="button" class="icon-button" id="close-template-picker" aria-label="Close">×</button></div>
     <div id="template-picker-list" class="stack"></div>
   </dialog>
 
   <dialog id="picker-dialog">
     <div class="dialog-heading"><h2>Add to workout</h2><button type="button" class="icon-button" id="close-picker" aria-label="Close">×</button></div>
+    <div class="picker-controls">
+      <input id="picker-search" type="search" placeholder="Search exercises" autocomplete="off" aria-label="Search exercises">
+      <p class="chip-caption">Category</p>
+      <div id="picker-chips" class="chip-row" role="group" aria-label="Filter by category"></div>
+      <p class="chip-caption">Equipment</p>
+      <div id="picker-equipment" class="chip-row" role="group" aria-label="Filter by equipment"></div>
+    </div>
     <div id="picker-list" class="stack"></div>
   </dialog>
 

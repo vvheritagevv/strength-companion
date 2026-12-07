@@ -1,0 +1,766 @@
+{
+  "app": "Strength Companion",
+  "formatVersion": 1,
+  "exercises": [
+    {
+      "id": "lib-dumbbell-bench-press",
+      "name": "Dumbbell bench press",
+      "category": "Chest",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Lie on a bench with your feet planted, lower the dumbbells to chest level with elbows about 45 degrees from your torso, and press up.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-incline-dumbbell-press",
+      "name": "Incline dumbbell press",
+      "category": "Chest",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Set the bench to a low incline, lower under control to your upper chest, and press without flaring the elbows.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-floor-press",
+      "name": "Dumbbell floor press",
+      "category": "Chest",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Lie on the floor and press until your upper arms lightly touch the floor each rep. Good when you have no bench.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-fly",
+      "name": "Dumbbell fly",
+      "category": "Chest",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "With a slight bend in the elbows, open your arms in a wide arc until you feel a chest stretch, then bring the dumbbells back together.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-dumbbell-pullover",
+      "name": "Dumbbell pullover",
+      "category": "Chest",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Lying on a bench, hold one dumbbell with both hands and lower it behind your head with nearly straight arms, then pull it back over your chest.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-one-arm-dumbbell-row",
+      "name": "One-arm dumbbell row",
+      "category": "Back",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Brace one hand and knee on a bench, pull the dumbbell toward your hip, and lower under control. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-chest-supported-dumbbell-row",
+      "name": "Chest-supported dumbbell row",
+      "category": "Back",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Lie chest-down on an incline bench and row the dumbbells toward your hips, squeezing your shoulder blades together.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-renegade-row",
+      "name": "Renegade row",
+      "category": "Back",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "From a plank on two dumbbells with your feet wide, row one dumbbell at a time while keeping your hips level. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 6
+    },
+    {
+      "id": "lib-dumbbell-shrug",
+      "name": "Dumbbell shrug",
+      "category": "Back",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Hold dumbbells at your sides, lift your shoulders straight up, pause, then lower slowly.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-dumbbell-shoulder-press",
+      "name": "Dumbbell shoulder press",
+      "category": "Shoulders",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Press the dumbbells from shoulder height to overhead without arching your lower back.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-arnold-press",
+      "name": "Arnold press",
+      "category": "Shoulders",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Start with palms facing you at chest height, rotate the palms forward as you press overhead, and reverse on the way down.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-lateral-raise",
+      "name": "Dumbbell lateral raise",
+      "category": "Shoulders",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Raise the dumbbells out to the sides to shoulder height with a slight elbow bend, then lower slowly.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-dumbbell-front-raise",
+      "name": "Dumbbell front raise",
+      "category": "Shoulders",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Raise the dumbbells in front of you to shoulder height without swinging, then lower slowly.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-dumbbell-rear-delt-fly",
+      "name": "Dumbbell rear delt fly",
+      "category": "Shoulders",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Hinge forward with a flat back and raise the dumbbells out to the sides, leading with your elbows.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-dumbbell-biceps-curl",
+      "name": "Dumbbell biceps curl",
+      "category": "Arms",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Keep your elbows at your sides, curl the dumbbells up, and lower them fully under control.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-hammer-curl",
+      "name": "Dumbbell hammer curl",
+      "category": "Arms",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Curl the dumbbells with palms facing each other the whole way, keeping your elbows still.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-incline-dumbbell-curl",
+      "name": "Incline dumbbell curl",
+      "category": "Arms",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Sit back on an incline bench with arms hanging behind your torso and curl without swinging.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-concentration-curl",
+      "name": "Concentration curl",
+      "category": "Arms",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Sit with your elbow braced against your inner thigh and curl the dumbbell slowly. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-overhead-dumbbell-triceps-extension",
+      "name": "Overhead dumbbell triceps extension",
+      "category": "Arms",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Hold one dumbbell overhead with both hands, lower it behind your head by bending the elbows, and extend back up.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-triceps-kickback",
+      "name": "Dumbbell triceps kickback",
+      "category": "Arms",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Hinge forward with your upper arm parallel to the floor and extend the elbow until the arm is straight. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-lying-dumbbell-triceps-extension",
+      "name": "Lying dumbbell triceps extension",
+      "category": "Arms",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Lying on a bench, lower the dumbbells toward the sides of your head by bending the elbows, then extend.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-goblet-squat",
+      "name": "Dumbbell goblet squat",
+      "category": "Legs",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Hold one dumbbell vertically at your chest and squat with an upright torso, elbows inside your knees.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-sumo-squat",
+      "name": "Dumbbell sumo squat",
+      "category": "Legs",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Stand with a wide stance and toes turned out, hold one dumbbell between your legs, and squat while keeping your knees tracking over your toes.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-bulgarian-split-squat",
+      "name": "Dumbbell Bulgarian split squat",
+      "category": "Legs",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Rest your rear foot on a bench, lower straight down on your front leg, and drive up through the front heel. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-dumbbell-lunge",
+      "name": "Dumbbell lunge",
+      "category": "Legs",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Step forward, lower until both knees are bent about 90 degrees, and push back to the start. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-reverse-lunge",
+      "name": "Dumbbell reverse lunge",
+      "category": "Legs",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Step backward into a lunge and drive through the front foot to stand. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-step-up",
+      "name": "Dumbbell step-up",
+      "category": "Legs",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Step onto a box or bench, drive through the whole front foot to stand tall, and lower under control. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-calf-raise",
+      "name": "Dumbbell calf raise",
+      "category": "Legs",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Rise onto your toes, pause at the top, and lower to a full stretch.",
+      "defaultSets": 3,
+      "defaultReps": 15
+    },
+    {
+      "id": "lib-dumbbell-romanian-deadlift",
+      "name": "Dumbbell Romanian deadlift",
+      "category": "Posterior chain",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Push your hips back with soft knees and a flat back until you feel the hamstrings stretch, then stand by driving the hips forward.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-single-leg-romanian-deadlift",
+      "name": "Dumbbell single-leg Romanian deadlift",
+      "category": "Posterior chain",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Hinge on one leg while the other leg extends behind you, keeping your hips square, then return to standing. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-dumbbell-hip-thrust",
+      "name": "Dumbbell hip thrust",
+      "category": "Posterior chain",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "With your upper back on a bench and a dumbbell across your hips, drive your hips up until your torso is level, then lower.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-thruster",
+      "name": "Dumbbell thruster",
+      "category": "Full body",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Squat with dumbbells at your shoulders, then drive up and press them overhead in one motion.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-dumbbell-snatch",
+      "name": "Dumbbell snatch",
+      "category": "Full body",
+      "equipment": "Adjustable dumbbells",
+      "instructions": "Drive your hips to pull one dumbbell from the floor to overhead in a single motion, then lower with control. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 6
+    },
+    {
+      "id": "lib-kettlebell-swing",
+      "name": "Kettlebell swing",
+      "category": "Posterior chain",
+      "equipment": "Kettlebell",
+      "instructions": "Hinge at the hips and hike the bell back, then snap your hips forward to float it to chest height. The hips drive; the arms only guide.",
+      "defaultSets": 5,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-goblet-squat",
+      "name": "Kettlebell goblet squat",
+      "category": "Legs",
+      "equipment": "Kettlebell",
+      "instructions": "Hold the bell by the horns at your chest and squat with an upright torso.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-front-squat",
+      "name": "Kettlebell front squat",
+      "category": "Legs",
+      "equipment": "Kettlebell",
+      "instructions": "Rack one or two bells at your shoulders and squat with your elbows tucked and torso upright.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-kettlebell-deadlift",
+      "name": "Kettlebell deadlift",
+      "category": "Posterior chain",
+      "equipment": "Kettlebell",
+      "instructions": "Stand over the bell, hinge down with a flat back, grip the handle, and stand up by driving through your feet.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-sumo-deadlift",
+      "name": "Kettlebell sumo deadlift",
+      "category": "Posterior chain",
+      "equipment": "Kettlebell",
+      "instructions": "Take a wide stance with the bell between your feet, keep your chest up, and stand by pushing the floor away.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-romanian-deadlift",
+      "name": "Kettlebell Romanian deadlift",
+      "category": "Posterior chain",
+      "equipment": "Kettlebell",
+      "instructions": "Hold the bell in front of your thighs, push your hips back with soft knees, and stand by driving your hips forward.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-suitcase-deadlift",
+      "name": "Kettlebell suitcase deadlift",
+      "category": "Core",
+      "equipment": "Kettlebell",
+      "instructions": "Lift a bell from beside one foot while staying upright and not leaning toward the weight. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-kettlebell-clean",
+      "name": "Kettlebell clean",
+      "category": "Full body",
+      "equipment": "Kettlebell",
+      "instructions": "Hinge, then pull the bell close to your body and rotate your hand around it to rest at your shoulder. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 6
+    },
+    {
+      "id": "lib-kettlebell-clean-and-press",
+      "name": "Kettlebell clean and press",
+      "category": "Full body",
+      "equipment": "Kettlebell",
+      "instructions": "Clean the bell to your shoulder, then press it overhead and lower it back under control. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 5
+    },
+    {
+      "id": "lib-kettlebell-single-arm-press",
+      "name": "Kettlebell single-arm press",
+      "category": "Shoulders",
+      "equipment": "Kettlebell",
+      "instructions": "Start with the bell racked at your shoulder, squeeze your glutes, and press it straight overhead. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-kettlebell-snatch",
+      "name": "Kettlebell snatch",
+      "category": "Full body",
+      "equipment": "Kettlebell",
+      "instructions": "Swing the bell back and pull it overhead in one smooth motion, punching your hand through to lock out. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 6
+    },
+    {
+      "id": "lib-kettlebell-turkish-get-up",
+      "name": "Kettlebell Turkish get-up",
+      "category": "Full body",
+      "equipment": "Kettlebell",
+      "instructions": "Move from lying to standing while keeping the bell locked out overhead, then reverse each step. Go slowly and start light. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 3
+    },
+    {
+      "id": "lib-kettlebell-row",
+      "name": "Kettlebell row",
+      "category": "Back",
+      "equipment": "Kettlebell",
+      "instructions": "Hinge forward with a flat back and row the bell toward your hip. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-halo",
+      "name": "Kettlebell halo",
+      "category": "Shoulders",
+      "equipment": "Kettlebell",
+      "instructions": "Hold the bell upside down at chest height and circle it around your head, keeping your ribs down. Reps are per direction.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-kettlebell-windmill",
+      "name": "Kettlebell windmill",
+      "category": "Core",
+      "equipment": "Kettlebell",
+      "instructions": "Hold the bell overhead, push your hips toward it, and hinge sideways while keeping your eyes on the bell. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 5
+    },
+    {
+      "id": "lib-kettlebell-reverse-lunge",
+      "name": "Kettlebell reverse lunge",
+      "category": "Legs",
+      "equipment": "Kettlebell",
+      "instructions": "Hold the bell at your chest or rack position, step back into a lunge, and stand by driving through the front foot. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-kettlebell-thruster",
+      "name": "Kettlebell thruster",
+      "category": "Full body",
+      "equipment": "Kettlebell",
+      "instructions": "Squat with the bell racked at your shoulder, then stand and press it overhead in one motion.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-kettlebell-floor-press",
+      "name": "Kettlebell floor press",
+      "category": "Chest",
+      "equipment": "Kettlebell",
+      "instructions": "Lie on the floor and press the bell up with your forearm vertical, lowering until your upper arm touches the floor. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-overhead-triceps-extension",
+      "name": "Kettlebell overhead triceps extension",
+      "category": "Arms",
+      "equipment": "Kettlebell",
+      "instructions": "Hold the bell by the horns overhead, lower it behind your head by bending the elbows, and extend.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-kettlebell-russian-twist",
+      "name": "Kettlebell Russian twist",
+      "category": "Core",
+      "equipment": "Kettlebell",
+      "instructions": "Sit leaning back slightly and rotate the bell from one side to the other with your chest and torso moving together. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-front-squat",
+      "name": "Front squat",
+      "category": "Legs",
+      "equipment": "Barbell",
+      "instructions": "Rack the bar on your front shoulders with elbows high, then squat down with an upright torso.",
+      "defaultSets": 5,
+      "defaultReps": 5
+    },
+    {
+      "id": "lib-barbell-reverse-lunge",
+      "name": "Barbell reverse lunge",
+      "category": "Legs",
+      "equipment": "Barbell",
+      "instructions": "With the bar on your back, step backward into a lunge and drive through the front foot to stand. Reps are per side.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-barbell-calf-raise",
+      "name": "Barbell calf raise",
+      "category": "Legs",
+      "equipment": "Barbell",
+      "instructions": "With the bar on your back, rise onto your toes, pause, and lower to a full stretch.",
+      "defaultSets": 3,
+      "defaultReps": 12
+    },
+    {
+      "id": "lib-romanian-deadlift",
+      "name": "Romanian deadlift",
+      "category": "Posterior chain",
+      "equipment": "Barbell",
+      "instructions": "Hold the bar at your thighs, push your hips back with soft knees and a flat back, then stand by driving the hips forward.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-sumo-deadlift",
+      "name": "Sumo deadlift",
+      "category": "Posterior chain",
+      "equipment": "Barbell",
+      "instructions": "Take a wide stance with your toes out and grip inside the knees, brace, and push the floor away while keeping the bar close.",
+      "defaultSets": 1,
+      "defaultReps": 5
+    },
+    {
+      "id": "lib-rack-pull",
+      "name": "Rack pull",
+      "category": "Posterior chain",
+      "equipment": "Barbell",
+      "instructions": "Pull the bar from pins set at about knee height, keeping your back flat, and lock out with your hips.",
+      "defaultSets": 3,
+      "defaultReps": 5
+    },
+    {
+      "id": "lib-barbell-good-morning",
+      "name": "Barbell good morning",
+      "category": "Posterior chain",
+      "equipment": "Barbell",
+      "instructions": "With the bar on your back, hinge at the hips with soft knees and a flat back, then stand by driving your hips forward.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-barbell-hip-thrust",
+      "name": "Barbell hip thrust",
+      "category": "Posterior chain",
+      "equipment": "Barbell",
+      "instructions": "With your upper back on a bench and the bar across your hips, drive up until your torso is level, then lower.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-incline-barbell-bench-press",
+      "name": "Incline barbell bench press",
+      "category": "Chest",
+      "equipment": "Barbell",
+      "instructions": "Lower the bar to your upper chest on a low-incline bench and press up in a controlled path.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-barbell-floor-press",
+      "name": "Barbell floor press",
+      "category": "Chest",
+      "equipment": "Barbell",
+      "instructions": "Lie on the floor and press the bar until your upper arms touch the floor each rep. Good when training without a bench.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-close-grip-bench-press",
+      "name": "Close-grip bench press",
+      "category": "Arms",
+      "equipment": "Barbell",
+      "instructions": "Grip the bar about shoulder width, keep your elbows tucked, and press with an emphasis on the triceps.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-pendlay-row",
+      "name": "Pendlay row",
+      "category": "Back",
+      "equipment": "Barbell",
+      "instructions": "Pull the bar from the floor to your lower chest with a flat back each rep, resetting on the floor between reps.",
+      "defaultSets": 5,
+      "defaultReps": 5
+    },
+    {
+      "id": "lib-barbell-shrug",
+      "name": "Barbell shrug",
+      "category": "Back",
+      "equipment": "Barbell",
+      "instructions": "Hold the bar at your thighs, lift your shoulders straight up, pause, and lower slowly.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-push-press",
+      "name": "Push press",
+      "category": "Shoulders",
+      "equipment": "Barbell",
+      "instructions": "Dip slightly with your knees, then drive up and use that momentum to press the bar overhead.",
+      "defaultSets": 3,
+      "defaultReps": 5
+    },
+    {
+      "id": "lib-barbell-curl",
+      "name": "Barbell curl",
+      "category": "Arms",
+      "equipment": "Barbell",
+      "instructions": "Keep your elbows at your sides, curl the bar up, and lower it fully under control.",
+      "defaultSets": 3,
+      "defaultReps": 10
+    },
+    {
+      "id": "lib-barbell-thruster",
+      "name": "Barbell thruster",
+      "category": "Full body",
+      "equipment": "Barbell",
+      "instructions": "Front squat the bar, then drive up and press it overhead in one motion.",
+      "defaultSets": 3,
+      "defaultReps": 8
+    },
+    {
+      "id": "lib-power-clean",
+      "name": "Power clean",
+      "category": "Full body",
+      "equipment": "Barbell",
+      "instructions": "Learn this with light weight. Pull explosively from the floor, extend your hips, and catch the bar on your shoulders.",
+      "defaultSets": 5,
+      "defaultReps": 3
+    },
+    {
+      "id": "lib-ez-bar-curl",
+      "name": "EZ-bar curl",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Keep your elbows at your sides, curl the bar up using the angled grips, and lower it under control.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-reverse-curl",
+      "name": "EZ-bar reverse curl",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Use an overhand grip on the angled sections and curl without letting your wrists bend back.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-preacher-curl",
+      "name": "EZ-bar preacher curl",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "With your upper arms on the pad, lower the bar to a near-full stretch and curl it back up.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-drag-curl",
+      "name": "EZ-bar drag curl",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Curl by drawing the bar up along your torso, with your elbows moving back instead of forward.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-spider-curl",
+      "name": "EZ-bar spider curl",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Lie chest-down on an incline bench with your arms hanging straight and curl the bar without swinging.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-skull-crusher",
+      "name": "EZ-bar skull crusher",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Lying on a bench, lower the bar toward your forehead by bending only the elbows, then extend.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-overhead-triceps-extension",
+      "name": "EZ-bar overhead triceps extension",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Hold the bar overhead, lower it behind your head by bending the elbows, and extend back up.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-close-grip-bench-press",
+      "name": "EZ-bar close-grip bench press",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Grip the inner bends of the bar, keep your elbows tucked, and press with an emphasis on the triceps.",
+      "defaultSets": 3,
+      "defaultReps": 8,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-upright-row",
+      "name": "EZ-bar upright row",
+      "category": "Shoulders",
+      "equipment": "EZ-bar",
+      "instructions": "Pull the bar up along your body to about chest height, leading with your elbows, then lower slowly.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-bent-over-row",
+      "name": "EZ-bar bent-over row",
+      "category": "Back",
+      "equipment": "EZ-bar",
+      "instructions": "Hinge forward with a flat back and row the bar to your lower ribs using the angled grip.",
+      "defaultSets": 3,
+      "defaultReps": 10,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-front-raise",
+      "name": "EZ-bar front raise",
+      "category": "Shoulders",
+      "equipment": "EZ-bar",
+      "instructions": "Raise the bar in front of you to shoulder height without swinging, then lower slowly.",
+      "defaultSets": 3,
+      "defaultReps": 12,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-lying-pullover",
+      "name": "EZ-bar lying pullover",
+      "category": "Back",
+      "equipment": "EZ-bar",
+      "instructions": "Lying on a bench, lower the bar behind your head with nearly straight arms, then pull it back over your chest.",
+      "defaultSets": 3,
+      "defaultReps": 12,
+      "barWeight": 15
+    },
+    {
+      "id": "lib-ez-bar-wrist-curl",
+      "name": "EZ-bar wrist curl",
+      "category": "Arms",
+      "equipment": "EZ-bar",
+      "instructions": "Rest your forearms on a bench or your thighs and curl the bar with your wrists only.",
+      "defaultSets": 3,
+      "defaultReps": 15,
+      "barWeight": 15
+    }
+  ]
+}
