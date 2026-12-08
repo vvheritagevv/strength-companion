@@ -9,6 +9,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <header class="app-header">
@@ -85,6 +86,14 @@
       <div class="section-heading">
         <div><p class="eyebrow">LIBRARY</p><h2>Exercises</h2></div>
         <button id="create-exercise" class="button">Add exercise</button>
+      </div>
+      <div class="picker-controls panel exercise-library-filters">
+        <input id="exercise-search" type="search" placeholder="Search exercises" autocomplete="off" aria-label="Search exercises">
+        <p class="chip-caption">Category</p>
+        <div id="exercise-category-filters" class="chip-row" role="group" aria-label="Filter exercises by category"></div>
+        <p class="chip-caption">Equipment</p>
+        <div id="exercise-equipment-filters" class="chip-row" role="group" aria-label="Filter exercises by equipment"></div>
+        <div class="filter-summary-row"><span id="exercise-filter-summary" class="muted" aria-live="polite"></span><button id="clear-exercise-filters" class="button small-button secondary" type="button">Clear filters</button></div>
       </div>
       <div id="exercise-list" class="stack"></div>
       <div class="panel">
@@ -176,18 +185,42 @@
       <div class="panel">
         <h3>Automatic backups after each workout</h3>
         <label class="check-row"><input type="checkbox" id="cfg-auto-download"> Download a backup file to this device</label>
-        <label class="check-row"><input type="checkbox" id="cfg-cloud-enabled"> Upload a backup to the cloud</label>
+        <p class="hint">The file download is a local copy. Keep it somewhere outside this device for disaster recovery.</p>
+      </div>
+      <div class="panel">
+        <h3>Google Drive backup</h3>
+        <p class="hint">Connect your Google account to store backups in a visible <strong>My Drive / Strength Companion Backups</strong> folder. The app only requests access to files it creates or uses, not your entire Drive.</p>
+        <label for="google-client-id">Google OAuth client ID</label>
+        <input id="google-client-id" type="text" placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+        <p class="hint">You'll create this once in Google Cloud Console. Setup instructions are in the README.</p>
+        <div class="set-tools">
+          <button id="connect-google-drive" class="button primary">Connect Google Drive</button>
+        </div>
+        <label class="check-row"><input type="checkbox" id="cfg-google-drive-enabled"> Automatically back up to Google Drive after each completed workout</label>
+        <button id="save-backup-settings" class="button primary">Save backup settings</button>
+        <div class="set-tools">
+          <button id="google-drive-backup-now" class="button">Back up to Drive now</button>
+          <button id="google-drive-refresh" class="button secondary">Refresh Drive backup list</button>
+        </div>
+        <label for="google-drive-restore-select">Restore from Google Drive</label>
+        <select id="google-drive-restore-select"><option value="">Connect and refresh to list backups</option></select>
+        <button id="google-drive-restore" class="button danger">Restore selected Drive backup</button>
+        <p class="hint">Google access tokens are kept in memory only, never in localStorage. For security, Google requires a fresh user-authorized connection after a page reload or when a token expires. Automatic uploads run while the connection is active; otherwise the latest backup is queued until you reconnect.</p>
+        <div id="backup-status"></div>
+      </div>
+      <div class="panel">
+        <h3>WebDAV / custom cloud backup</h3>
+        <p class="hint">Optional compatibility with a WebDAV server or custom HTTPS endpoint. This is separate from Google Drive.</p>
+        <label class="check-row"><input type="checkbox" id="cfg-cloud-enabled"> Upload a backup to the custom cloud endpoint</label>
         <label for="cfg-cloud-url">Cloud folder URL (https)</label>
         <input id="cfg-cloud-url" type="url" placeholder="https://example.com/remote.php/dav/files/me/strength" autocomplete="off">
         <label for="cfg-cloud-auth">Authorization header (optional)</label>
-        <input id="cfg-cloud-auth" type="password" placeholder="Bearer xxxx  or  Basic base64..." autocomplete="off">
-        <p class="hint">Each backup is sent as an HTTP PUT of a JSON file to this folder (works with WebDAV such as Nextcloud, or your own endpoint). The server must allow CORS for PUT and Authorization. These settings stay on this device and are not included in exports. If you are offline, the upload retries automatically when you reconnect.</p>
+        <input id="cfg-cloud-auth" type="password" placeholder="Bearer xxxx or Basic base64..." autocomplete="off">
+        <p class="hint">Each backup is sent as an HTTP PUT of a JSON file to this folder. The server must allow CORS for PUT and Authorization. These settings stay on this device and are not included in exports.</p>
         <div class="set-tools">
-          <button id="save-backup-settings" class="button primary">Save settings</button>
-          <button id="test-cloud" class="button secondary">Test cloud</button>
-          <button id="backup-now" class="button">Back up now</button>
+          <button id="test-cloud" class="button secondary">Test custom cloud</button>
+          <button id="backup-now" class="button">Run enabled backups now</button>
         </div>
-        <div id="backup-status"></div>
       </div>
       <div class="panel">
         <h3>Automatic snapshots</h3>

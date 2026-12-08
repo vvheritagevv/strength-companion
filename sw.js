@@ -1,4 +1,4 @@
-const CACHE_NAME = "strength-companion-v16";
+const CACHE_NAME = "strength-companion-v18";
 const APP_SHELL = [
   "./",
   "./index.html",

@@ -29,7 +29,14 @@
 
   /* ---------- Backup settings (kept in localStorage so they are never exported or wiped by a restore) ---------- */
   const CFG_KEY = "sc-backup-config";
-  const CFG_DEFAULTS = { autoDownload:true, cloudEnabled:false, cloudUrl:"", cloudAuth:"", pendingCloud:false, lastDownload:"", lastCloud:"", lastError:"" };
+  const CFG_DEFAULTS = { autoDownload:true, cloudEnabled:false, cloudUrl:"", cloudAuth:"", pendingCloud:false, lastDownload:"", lastCloud:"", lastError:"", googleDriveEnabled:false, googleClientId:"", googleFolderId:"", pendingGoogleDrive:false, lastGoogleDrive:"", lastGoogleDriveError:"" };
+  const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  const GOOGLE_FOLDER_NAME = "Strength Companion Backups";
+  let googleTokenClient = null;
+  let googleAccessToken = "";
+  let googleTokenExpiresAt = 0;
+  let googleDriveFolderId = "";
+  let googleDriveFiles = [];
   function loadCfg() {
     try { return { ...CFG_DEFAULTS, ...JSON.parse(localStorage.getItem(CFG_KEY) || "{}") }; }
     catch { return { ...CFG_DEFAULTS }; }
@@ -51,6 +58,133 @@
     if (!res.ok) throw new Error(`Server replied ${res.status}`);
   }
 
+  function getGoogleToken() {
+    if (!googleAccessToken || Date.now() >= googleTokenExpiresAt - 60000) {
+      throw new Error("Google Drive authorization has expired. Reconnect Google Drive to continue.");
+    }
+    return googleAccessToken;
+  }
+
+  async function driveRequest(path, options = {}) {
+    const headers = { Authorization:`Bearer ${getGoogleToken()}`, ...(options.headers || {}) };
+    const url = path.startsWith("https://") ? path : `https://www.googleapis.com/drive/v3/${path}`;
+    const response = await fetch(url, { ...options, headers });
+    if (!response.ok) {
+      let detail = "";
+      try { detail = (await response.json()).error?.message || ""; } catch {}
+      if (response.status === 401) throw new Error("Google Drive authorization expired. Reconnect Google Drive.");
+      throw new Error(`Google Drive replied ${response.status}${detail ? `: ${detail}` : ""}`);
+    }
+    if (response.status === 204) return null;
+    const type = response.headers.get("content-type") || "";
+    return type.includes("application/json") ? response.json() : response.text();
+  }
+
+  async function findOrCreateGoogleFolder() {
+    const cfg = loadCfg();
+    if (googleDriveFolderId || cfg.googleFolderId) {
+      const id = googleDriveFolderId || cfg.googleFolderId;
+      try {
+        await driveRequest(`files/${encodeURIComponent(id)}?fields=id,name,mimeType`);
+        googleDriveFolderId = id;
+        return id;
+      } catch (err) {
+        if (!String(err.message).includes("404")) throw err;
+      }
+    }
+    const q = `'root' in parents and name = '${GOOGLE_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+    const params = new URLSearchParams({ q, spaces:"drive", pageSize:"100", fields:"files(id,name,mimeType)" });
+    const found = await driveRequest(`files?${params}`);
+    let folder = found.files?.[0];
+    if (!folder) {
+      folder = await driveRequest("files?fields=id,name,mimeType", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ name:GOOGLE_FOLDER_NAME, mimeType:"application/vnd.google-apps.folder" })
+      });
+    }
+    googleDriveFolderId = folder.id;
+    saveCfg({ googleFolderId:folder.id });
+    return folder.id;
+  }
+
+  async function listGoogleDriveBackups() {
+    const folderId = await findOrCreateGoogleFolder();
+    const q = `'${folderId}' in parents and trashed = false`;
+    const params = new URLSearchParams({ q, spaces:"drive", pageSize:"100", orderBy:"createdTime desc", fields:"files(id,name,createdTime,mimeType,size)" });
+    const result = await driveRequest(`files?${params}`);
+    googleDriveFiles = (result.files || []).filter(f => f.name.startsWith("strength-companion-backup-") && f.name.endsWith(".json"));
+    const select = $("google-drive-restore-select");
+    if (select) {
+      select.innerHTML = googleDriveFiles.length
+        ? googleDriveFiles.map(f => `<option value="${escapeHTML(f.id)}">${escapeHTML(f.name.replace("strength-companion-backup-", "").replace(/\.json$/, ""))}</option>`).join("")
+        : `<option value="">No Drive backups found</option>`;
+    }
+    return googleDriveFiles;
+  }
+
+  async function uploadGoogleDriveBackup(data) {
+    if (!navigator.onLine) throw new Error("Device is offline");
+    const folderId = await findOrCreateGoogleFolder();
+    const boundary = `sc_${crypto.randomUUID().replace(/-/g, "")}`;
+    const metadata = { name:backupName(), mimeType:"application/json", parents:[folderId] };
+    const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(data)}\r\n--${boundary}--`;
+    await driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime", {
+      method:"POST", headers:{"Content-Type":`multipart/related; boundary=${boundary}`}, body
+    });
+    const files = await listGoogleDriveBackups();
+    for (const old of files.slice(10)) {
+      try { await driveRequest(`files/${encodeURIComponent(old.id)}`, { method:"DELETE" }); }
+      catch (err) { console.warn("Could not prune old Google Drive backup", err); }
+    }
+    saveCfg({ pendingGoogleDrive:false, lastGoogleDrive:new Date().toISOString(), lastGoogleDriveError:"" });
+  }
+
+  function requestGoogleAccessToken() {
+    return new Promise((resolve, reject) => {
+      const clientId = loadCfg().googleClientId.trim();
+      if (!clientId) { reject(new Error("Enter your Google OAuth client ID first.")); return; }
+      if (!window.google?.accounts?.oauth2) { reject(new Error("Google authorization library has not loaded. Check your internet connection and reload.")); return; }
+      googleTokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id:clientId, scope:GOOGLE_DRIVE_SCOPE,
+        callback:response => {
+          if (response.error || !response.access_token) { reject(new Error(response.error_description || response.error || "Google authorization failed.")); return; }
+          googleAccessToken = response.access_token;
+          googleTokenExpiresAt = Date.now() + Number(response.expires_in || 3600) * 1000;
+          resolve(response);
+        },
+        error_callback:error => reject(new Error(error?.type || "Google authorization popup failed."))
+      });
+      try { googleTokenClient.requestAccessToken(); } catch (err) { reject(err); }
+    });
+  }
+
+  async function connectGoogleDrive() {
+    const clientId = $("google-client-id").value.trim();
+    if (!clientId) throw new Error("Paste your Google OAuth client ID first.");
+    saveCfg({ googleClientId:clientId });
+    await requestGoogleAccessToken();
+    await findOrCreateGoogleFolder();
+    await listGoogleDriveBackups();
+    renderBackupStatus();
+    if (loadCfg().pendingGoogleDrive) {
+      await uploadGoogleDriveBackup(await StrengthDB.exportAll());
+      toast("Google Drive connected and the queued backup was uploaded.");
+    } else {
+      toast(`Google Drive connected. Backups will go to My Drive/${GOOGLE_FOLDER_NAME}.`);
+    }
+    renderBackupStatus();
+  }
+
+  async function retryPendingGoogleDrive() {
+    const cfg = loadCfg();
+    if (!cfg.googleDriveEnabled || !cfg.pendingGoogleDrive || !navigator.onLine || !googleAccessToken) return;
+    try {
+      await uploadGoogleDriveBackup(await StrengthDB.exportAll());
+      toast("Queued Google Drive backup uploaded.");
+    } catch (err) { saveCfg({ lastGoogleDriveError:err.message }); }
+    renderBackupStatus();
+  }
+
   async function runBackups() {
     const cfg = loadCfg();
     const data = await StrengthDB.exportAll();
@@ -64,11 +198,21 @@
         if (!navigator.onLine) throw new Error("Device is offline");
         await cloudPut(backupName(), data);
         saveCfg({ pendingCloud:false, lastCloud:new Date().toISOString(), lastError:"" });
-        results.push("cloud upload done");
+        results.push("custom cloud upload done");
       } catch (err) {
         console.warn("Cloud backup failed", err);
         saveCfg({ pendingCloud:true, lastError:err.message });
-        results.push("cloud upload queued for retry");
+        results.push("custom cloud upload queued for retry");
+      }
+    }
+    if (cfg.googleDriveEnabled) {
+      try {
+        await uploadGoogleDriveBackup(data);
+        results.push("Google Drive backup uploaded");
+      } catch (err) {
+        console.warn("Google Drive backup failed", err);
+        saveCfg({ pendingGoogleDrive:true, lastGoogleDriveError:err.message });
+        results.push("Google Drive backup waiting for connection");
       }
     }
     return results;
@@ -90,9 +234,12 @@
     const fmt = iso => iso ? new Date(iso).toLocaleString() : "never";
     const el = $("backup-status");
     if (!el) return;
+    const driveState = googleAccessToken && Date.now() < googleTokenExpiresAt - 60000 ? "Connected for this session" : "Not connected this session";
     el.innerHTML = `<p class="muted">Last file download: ${escapeHTML(fmt(cfg.lastDownload))}</p>`
-      + `<p class="muted">Last cloud upload: ${escapeHTML(fmt(cfg.lastCloud))}</p>`
-      + (cfg.pendingCloud ? `<p class="warning-text">A cloud upload is waiting to retry${cfg.lastError ? " (" + escapeHTML(cfg.lastError) + ")" : ""}.</p>` : "");
+      + `<p class="muted">Last custom cloud upload: ${escapeHTML(fmt(cfg.lastCloud))}</p>`
+      + `<p class="muted">Google Drive: ${driveState}. Last upload: ${escapeHTML(fmt(cfg.lastGoogleDrive))}</p>`
+      + (cfg.pendingCloud ? `<p class="warning-text">A custom cloud upload is waiting to retry${cfg.lastError ? " (" + escapeHTML(cfg.lastError) + ")" : ""}.</p>` : "")
+      + (cfg.pendingGoogleDrive ? `<p class="warning-text">A Google Drive backup is waiting. ${escapeHTML(cfg.lastGoogleDriveError || "Reconnect Google Drive to upload it.")}</p>` : "");
   }
   function loadBackupForm() {
     const cfg = loadCfg();
@@ -100,11 +247,14 @@
     $("cfg-cloud-enabled").checked = cfg.cloudEnabled;
     $("cfg-cloud-url").value = cfg.cloudUrl;
     $("cfg-cloud-auth").value = cfg.cloudAuth;
+    $("cfg-google-drive-enabled").checked = cfg.googleDriveEnabled;
+    $("google-client-id").value = cfg.googleClientId;
     renderBackupStatus();
   }
   function readBackupForm() {
     return { autoDownload:$("cfg-auto-download").checked, cloudEnabled:$("cfg-cloud-enabled").checked,
-             cloudUrl:$("cfg-cloud-url").value.trim(), cloudAuth:$("cfg-cloud-auth").value.trim() };
+             cloudUrl:$("cfg-cloud-url").value.trim(), cloudAuth:$("cfg-cloud-auth").value.trim(),
+             googleDriveEnabled:$("cfg-google-drive-enabled").checked, googleClientId:$("google-client-id").value.trim() };
   }
   function switchView(name) {
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.view === name));
@@ -583,6 +733,7 @@
   const CATEGORY_ORDER = ["chest", "back", "shoulders", "arms", "legs", "posterior chain", "core", "full body"];
   const EQUIPMENT_ORDER = ["barbell", "ez-bar", "dumbbell", "adjustable dumbbells", "kettlebell", "machine", "cable", "bodyweight"];
   let pickerExercises = [], pickerCategory = "", pickerEquipment = "", pickerQuery = "";
+  let libraryExercises = [], libraryCategory = "", libraryEquipment = "", libraryQuery = "";
   const categoryLabel = ex => (ex.category || "").trim() || "Other";
   const categoryKey = ex => categoryLabel(ex).toLowerCase();
   const equipmentLabel = ex => (ex.equipment || "").trim() || "Other";
@@ -1048,12 +1199,35 @@
     });
   }
 
+  function renderExerciseLibraryFilters() {
+    const all = { category:libraryCategory, equipment:libraryEquipment, query:libraryQuery };
+    const cats = pickerFacet(libraryExercises, categoryLabel, categoryKey, CATEGORY_ORDER);
+    const equips = pickerFacet(libraryExercises, equipmentLabel, equipmentKey, EQUIPMENT_ORDER);
+    if (libraryCategory && !cats.some(c => c.key === libraryCategory)) libraryCategory = all.category = "";
+    if (libraryEquipment && !equips.some(c => c.key === libraryEquipment)) libraryEquipment = all.equipment = "";
+    const catCounts = new Map(pickerFacet(filterPickerExercises(libraryExercises, { ...all, category:"" }), categoryLabel, categoryKey, []).map(c => [c.key, c.count]));
+    const eqCounts = new Map(pickerFacet(filterPickerExercises(libraryExercises, { ...all, equipment:"" }), equipmentLabel, equipmentKey, []).map(c => [c.key, c.count]));
+    const chip = (attr, key, label, count, selected) => `<button type="button" class="chip" ${attr}="${escapeHTML(key)}" aria-pressed="${selected}">${escapeHTML(label)} <span class="muted">${count}</span></button>`;
+    const row = (items, counts, attr, selectedKey) => chip(attr, "", "All", [...counts.values()].reduce((a, b) => a + b, 0), selectedKey === "")
+      + items.filter(c => counts.get(c.key) || c.key === selectedKey).map(c => chip(attr, c.key, c.label, counts.get(c.key) || 0, c.key === selectedKey)).join("");
+    $("exercise-category-filters").innerHTML = row(cats, catCounts, "data-library-cat", libraryCategory);
+    $("exercise-equipment-filters").innerHTML = row(equips, eqCounts, "data-library-eq", libraryEquipment);
+    const filtered = filterPickerExercises(libraryExercises, all);
+    $("exercise-filter-summary").textContent = `Showing ${filtered.length} of ${libraryExercises.length} exercises`;
+    $("clear-exercise-filters").disabled = !libraryCategory && !libraryEquipment && !libraryQuery;
+  }
+
   async function renderExercises() {
-    const list = await StrengthDB.getAll("exercises");
-    $("exercise-list").className = "stack";
-    $("exercise-list").innerHTML = list.length ? list.sort((a,b)=>a.name.localeCompare(b.name)).map(ex => `
-      <article class="exercise-card"><div class="card-top"><div><h3>${escapeHTML(ex.name)}</h3><p class="muted">${escapeHTML(ex.category || "Uncategorized")} · ${escapeHTML(ex.equipment || "Equipment not specified")}</p><p class="muted">Default ${ex.defaultSets || 5} × ${ex.defaultReps || 5}${exerciseBar(ex) !== null ? " · Bar " + fmt(exerciseBar(ex)) + " lb" : ""}</p></div><button class="button small-button" data-edit-exercise="${ex.id}">Edit</button></div>
-      ${ex.instructions ? `<p class="hint">${escapeHTML(ex.instructions)}</p>` : ""}</article>`).join("") : `<div class="empty-state">Your exercise library is empty. Add an exercise or import a library.</div>`;
+    libraryExercises = await StrengthDB.getAll("exercises");
+    renderExerciseLibraryFilters();
+    const list = filterPickerExercises(libraryExercises, { category:libraryCategory, equipment:libraryEquipment, query:libraryQuery });
+    $("exercise-list").className = list.length ? "stack" : "stack empty-state";
+    $("exercise-list").innerHTML = !libraryExercises.length
+      ? `<div class="empty-state">Your exercise library is empty. Add an exercise or import a library.</div>`
+      : list.length ? list.map(ex => `
+        <article class="exercise-card"><div class="card-top"><div><h3>${escapeHTML(ex.name)}</h3><p class="muted">${escapeHTML(ex.category || "Uncategorized")} · ${escapeHTML(ex.equipment || "Equipment not specified")}</p><p class="muted">Default ${ex.defaultSets || 5} × ${ex.defaultReps || 5}${exerciseBar(ex) !== null ? " · Bar " + fmt(exerciseBar(ex)) + " lb" : ""}</p></div><button class="button small-button" data-edit-exercise="${escapeHTML(ex.id)}">Edit</button></div>
+        ${ex.instructions ? `<p class="hint">${escapeHTML(ex.instructions)}</p>` : ""}</article>`).join("")
+      : `<div class="empty-state">No exercises match these filters. Try another category or equipment, or clear the search.</div>`;
   }
 
   function friendlyDate(iso) {
@@ -1246,6 +1420,18 @@
       pickerEquipment=chip.dataset.pickerEq; renderPicker();
     });
     $("picker-search").addEventListener("input",()=>{ pickerQuery=$("picker-search").value; renderPicker(); });
+    $("exercise-category-filters").addEventListener("click",e=>{
+      const chip=e.target.closest("[data-library-cat]"); if(!chip)return;
+      libraryCategory=chip.dataset.libraryCat; renderExercises();
+    });
+    $("exercise-equipment-filters").addEventListener("click",e=>{
+      const chip=e.target.closest("[data-library-eq]"); if(!chip)return;
+      libraryEquipment=chip.dataset.libraryEq; renderExercises();
+    });
+    $("exercise-search").addEventListener("input",()=>{ libraryQuery=$("exercise-search").value; renderExercises(); });
+    $("clear-exercise-filters").addEventListener("click",()=>{
+      libraryCategory=""; libraryEquipment=""; libraryQuery=""; $("exercise-search").value=""; renderExercises();
+    });
     $("create-exercise").addEventListener("click",()=>openExerciseDialog());
     $("close-exercise-dialog").addEventListener("click",()=>$("exercise-dialog").close());
     $("cancel-exercise").addEventListener("click",()=>$("exercise-dialog").close());
@@ -1372,19 +1558,49 @@
     $("save-backup-settings").addEventListener("click",()=>{
       const next=readBackupForm();
       if(next.cloudEnabled && !/^https:\/\//i.test(next.cloudUrl)){toast("Cloud URL must start with https://");return;}
+      if(next.googleDriveEnabled && !next.googleClientId){toast("Enter a Google OAuth client ID before enabling Google Drive backups.");return;}
       saveCfg(next); renderBackupStatus(); toast("Backup settings saved.");
     });
     $("backup-now").addEventListener("click",async()=>{
       saveCfg(readBackupForm());
-      try{const r=await runBackups(); renderBackupStatus(); toast(r.length?`Backup: ${r.join(", ")}.`:"Turn on file download or cloud backup first.");}
+      try{const r=await runBackups(); renderBackupStatus(); toast(r.length?`Backup: ${r.join(", ")}.`:"Turn on file download or a cloud backup first.");}
       catch(err){toast(`Backup failed: ${err.message}`);}
     });
     $("test-cloud").addEventListener("click",async()=>{
       saveCfg(readBackupForm());
-      try{await cloudPut("connection-test.json",{app:"Strength Companion",test:true,at:new Date().toISOString()}); toast("Cloud connection works.");}
+      try{await cloudPut("connection-test.json",{app:"Strength Companion",test:true,at:new Date().toISOString()}); toast("Custom cloud connection works.");}
       catch(err){toast(`Cloud test failed: ${err.message}`);}
     });
-    window.addEventListener("online",retryPendingCloud);
+    $("connect-google-drive").addEventListener("click",async()=>{
+      saveCfg(readBackupForm());
+      try{await connectGoogleDrive();}
+      catch(err){console.error(err);toast(`Google Drive: ${err.message}`);renderBackupStatus();}
+    });
+    $("google-drive-backup-now").addEventListener("click",async()=>{
+      try{await uploadGoogleDriveBackup(await StrengthDB.exportAll());toast("Backup uploaded to Google Drive.");}
+      catch(err){toast(`Google Drive backup failed: ${err.message}`);saveCfg({pendingGoogleDrive:true,lastGoogleDriveError:err.message});}
+      renderBackupStatus();
+    });
+    $("google-drive-refresh").addEventListener("click",async()=>{
+      try{const files=await listGoogleDriveBackups();toast(`${files.length} Google Drive backup${files.length===1?"":"s"} found.`);}
+      catch(err){toast(`Could not list Drive backups: ${err.message}`);}
+    });
+    $("google-drive-restore").addEventListener("click",async()=>{
+      const id=$("google-drive-restore-select").value;
+      const file=googleDriveFiles.find(f=>f.id===id);
+      if(!file){toast("Connect to Google Drive and select a backup first.");return;}
+      if(!confirm(`Restore ${file.name}? This replaces the current Strength Companion data. A local safety snapshot will be saved first.`))return;
+      try{
+        const raw=await driveRequest(`files/${encodeURIComponent(id)}?alt=media`);
+        const parsed=typeof raw==="string"?JSON.parse(raw):raw;
+        const data=StrengthDB.validateBackup(parsed);
+        await StrengthDB.snapshot("pre-restore");
+        await StrengthDB.replaceAll(data);
+        await refreshAll();
+        toast("Google Drive backup restored. A safety snapshot of the previous data was kept.");
+      }catch(err){console.error(err);toast(`Google Drive restore failed: ${err.message}`);}
+    });
+    window.addEventListener("online",()=>{retryPendingCloud();retryPendingGoogleDrive();});
     $("workout-exercises").addEventListener("click",e=>{
       const btn=e.target.closest("[data-action]"); if(!btn)return;
       const card=btn.closest("[data-entry-id]"); const entry=currentWorkout.exercises.find(x=>x.id===card.dataset.entryId); if(!entry)return;

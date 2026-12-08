@@ -22,13 +22,18 @@ An offline-first strength training PWA built with plain HTML, CSS, and JavaScrip
 - Custom workout templates: save any workout as a template, start it later with weights from your last session
 - Per-exercise notes: a notes box on every exercise in a workout, shown in history and progress, with last session's note as a reminder next time
 - Calendar view of workouts with per-day details and a shortcut to log a workout on a chosen date
-- Add-exercise picker can be filtered by category chips, equipment chips and a search box
+- Exercise library and add-exercise picker can both be filtered by category chips, equipment chips and a search box; the library shows matching-result counts and has a clear-filters control
 - Custom programs: build multi-day programs from your exercise library with double progression (work up a rep range, then add weight); switch the active program from the Workout tab or the Program tab; add exercises to a program day from a saved template
 - Rest timer (auto-starts when a set is checked, +/-30s, vibrate and beep)
 - Custom workouts via the Custom workout button
 - Snapshot restore: restore or download any automatic snapshot; a safety snapshot of your current data is taken before every restore
 - Full JSON export and restore
-- Backup after every completed workout: optional file download to the device and optional cloud upload (HTTPS PUT, e.g. WebDAV) with offline retry
+- Backup after every completed workout: optional file download, optional WebDAV/custom HTTPS endpoint, and optional Google Drive upload
+- Google Drive backups use a visible `My Drive/Strength Companion Backups` folder; restore can load a selected Drive backup
+- Google Drive uses Google's browser OAuth token flow and the narrow `drive.file` permission; access tokens remain in memory and are never written to local storage
+- Google Drive keeps the latest 10 dated backups; older app-created backups are deleted after a successful upload
+- Google Drive automatic uploads work while the current page session has a valid Google authorization; reconnect after reload or token expiry, and queued uploads resume after reconnect
+- Existing local snapshots and full JSON export/restore remain available independently of Google Drive
 - Service worker for offline app shell
 
 ## Run locally
@@ -66,10 +71,27 @@ Import either a JSON array or an object with an `exercises` array:
 
 Fields other than `name` are optional. `barWeight` (lb) overrides the default bar for that exercise (for example 15 for a curl bar); leave it out to use the default. Missing set/rep targets default to 5. Importing an exercise with an existing ID updates it; a duplicate name with a different ID is skipped.
 
+## Google Drive setup
+
+Google Drive requires a one-time OAuth client ID for the website origin. The application does not contain a client secret and does not send workout data through a Strength Companion server; the browser communicates directly with Google.
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
+2. In **APIs & Services → Library**, enable **Google Drive API**.
+3. Configure the Google Auth Platform / OAuth consent screen. For a personal installation, choose **External** if prompted and add your Google account as a test user while the app is in testing mode.
+4. In **Data Access**, add the scope `https://www.googleapis.com/auth/drive.file`.
+5. Under **Clients**, create an **OAuth client ID** of type **Web application**.
+6. Add authorized JavaScript origins for each place you use the app. For local testing, add `http://localhost:8000`. For GitHub Pages, add the origin only (for example `https://your-user.github.io`); do not include the repository path.
+7. Copy the client ID (it ends in `.apps.googleusercontent.com`) into **Backup → Google Drive backup → Google OAuth client ID**.
+8. Click **Connect Google Drive**, approve the requested permission, enable automatic backup, and click **Save backup settings**.
+
+The only Drive scope requested is `https://www.googleapis.com/auth/drive.file`, which limits the app to files it creates or files explicitly opened/shared with it. The app creates its own visible backup folder. No Google password, client secret, or long-lived refresh token is stored by the app. Google access tokens are short-lived and held in memory only, so reconnect after a page reload or token expiry. This is a browser-only design; it does not provide unattended background uploads when the app is closed.
+
+Google's OAuth configuration and consent-screen policies can change. Consult Google's current [Identity Services token model guide](https://developers.google.com/identity/oauth2/web/guides/use-token-model), [OAuth client setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid), and [Drive API scope guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) if the Cloud Console labels differ.
+
 ## Important storage note
 
-Data is stored in this browser on this device. Automatic snapshots are also stored in IndexedDB on the same device; they are not off-device backups. Export a full backup periodically and keep it somewhere safe. Browser storage persistence is requested when supported, but the browser may not grant it.
+Data is stored in this browser on this device. Automatic snapshots are also stored in IndexedDB on the same device; they are not off-device backups. Google Drive provides an off-device copy once connected and uploaded, but keep a periodic downloaded JSON backup too. Browser storage persistence is requested when supported, but the browser may not grant it.
 
 ## Current limitations / next development steps
 
-This is an initial working foundation, not the finished program manager. Program creation, A/B scheduling, progression suggestions, rest timer, set-level history/statistics, snapshot restore UI, and backup integrity checks remain to be implemented. Test carefully before relying on it as the only copy of training data.
+The Google Drive integration is implemented in the browser code but has not yet been tested against a live Google account; it cannot be activated until you create and enter your OAuth client ID. The app also cannot upload while it is closed, and Google requires reconnecting after a page reload or access-token expiry. Test backup and restore with a disposable/test dataset before relying on it as the only off-device copy of training data.
