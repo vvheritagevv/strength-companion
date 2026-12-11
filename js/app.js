@@ -257,8 +257,10 @@
              googleDriveEnabled:$("cfg-google-drive-enabled").checked, googleClientId:$("google-client-id").value.trim() };
   }
   function switchView(name) {
+    document.body.classList.toggle("focused-session", name === "workout" && !!currentWorkout?.focusedSession);
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.view === name));
     document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
+    if (name === "workout" && currentWorkout?.focusedSession) renderFocusedSession();
     if (name === "program") renderProgramTab();
     if (name === "templates") renderTemplates();
     if (name === "progress") renderProgress();
@@ -296,7 +298,7 @@
   function defaultProgram() {
     const lifts = {};
     for (const k of Object.keys(LIFTS)) lifts[k] = { weight: k === "deadlift" ? 95 : 45, inc: k === "deadlift" ? 10 : 5, fails: 0, exerciseId: "" };
-    return { id:"stronglifts", name:"StrongLifts 5x5", next:"A", barWeight:45, rounding:2.5, warmups:true, autoRest:true,
+    return { id:"stronglifts", kind:"builtin", progression:"weight-only", protected:true, name:"StrongLifts 5x5", next:"A", barWeight:45, rounding:2.5, warmups:true, autoRest:true,
              restWorking:180, restWarmup:60, failsToDeload:3, deloadPct:10, plateCounts:{ ...DEFAULT_PLATE_COUNTS }, lifts };
   }
   async function loadProgram() {
@@ -351,6 +353,7 @@
     $("workout-date").value = currentWorkout.date;
     $("workout-rpe").value = ""; $("workout-notes").value = "";
     renderWorkout();
+    enterFocusedSession();
     toast(`Workout ${type} ready. Check each set when done.`);
   }
   function applyProgression(workout) {
@@ -375,14 +378,62 @@
     program.next = workout.program.type === "A" ? "B" : "A";
     return notes;
   }
+  function scheduledForToday() {
+    return weeklySchedule[String(new Date().getDay())] || null;
+  }
   function renderProgramPanel() {
     const host = $("program-panel");
     if (!host || !program) return;
+    const scheduled = scheduledForToday();
+    if (scheduled?.rest) {
+      host.innerHTML = `<p class="eyebrow">TODAY'S SCHEDULE</p><h3>Rest day</h3><p class="muted">No workout is scheduled for ${WEEKDAYS[new Date().getDay()]}.</p>`;
+      return;
+    }
+    if (scheduled?.programId === "stronglifts") {
+      const lifts = SCHEDULE[program.next].map(([k, s, r]) => `${LIFTS[k].short} ${fmt(program.lifts[k].weight)} (${s}×${r})`).join(" · ");
+      host.innerHTML = `<p class="eyebrow">TODAY'S SCHEDULE</p><h3>StrongLifts 5×5 · Workout ${program.next}</h3><p class="muted">${escapeHTML(lifts)}</p><button class="button primary full" data-action="start-scheduled">Start today's workout</button><p class="hint">Your weekly schedule selected StrongLifts for ${WEEKDAYS[new Date().getDay()]}.</p>`;
+      return;
+    }
+    if (scheduled?.programId) {
+      const scheduledProgram = customPrograms.find(p => p.id === scheduled.programId);
+      const dayIndex = scheduledProgram?.days.findIndex(d => d.id === scheduled.dayId) ?? -1;
+      if (scheduledProgram && dayIndex >= 0) {
+        const day = scheduledProgram.days[dayIndex];
+        const summary = day.exercises.map(pe => `${pe.name} ${pe.sets}×${pe.repMin}–${pe.repMax}`).join(" · ");
+        host.innerHTML = `<p class="eyebrow">TODAY'S SCHEDULE</p><h3>${escapeHTML(scheduledProgram.name)} · ${escapeHTML(day.name)}</h3><p class="muted">${escapeHTML(summary)}</p><button class="button primary full" data-action="start-scheduled">Start today's workout</button><p class="hint">Your weekly schedule selected this workout for ${WEEKDAYS[new Date().getDay()]}.</p>`;
+        return;
+      }
+    }
     const custom = customPrograms.find(p => p.id === activeProgramId);
     if (custom) { renderCustomPanel(host, custom); return; }
     const lifts = SCHEDULE[program.next].map(([k, s, r]) => `${LIFTS[k].short} ${fmt(program.lifts[k].weight)} (${s}×${r})`).join(" · ");
     host.innerHTML = `${programSwitcherHTML()}<p class="eyebrow">STRONGLIFTS 5×5</p><h3>Next: Workout ${program.next}</h3><p class="muted">${escapeHTML(lifts)}</p>
-      <button class="button primary full" data-action="start-program">Start workout ${program.next}</button>`;
+      <button class="button primary full" data-action="start-program">Start workout ${program.next}</button><p class="hint">No workout is assigned to today. Your active program is shown instead.</p>`;
+  }
+  async function startScheduledWorkout() {
+    const scheduled = scheduledForToday();
+    if (!scheduled) { toast("No program is assigned to today."); return; }
+    if (scheduled.programId === "stronglifts") return startProgramWorkout();
+    const rec = customPrograms.find(p => p.id === scheduled.programId);
+    const dayIndex = rec?.days.findIndex(d => d.id === scheduled.dayId) ?? -1;
+    if (dayIndex < 0) { toast("The scheduled program day no longer exists. Update your weekly schedule."); return; }
+    return startCustomDay(dayIndex, rec.id);
+  }
+  async function saveWeeklySchedule(day, value) {
+    const next = { ...weeklySchedule };
+    if (!value || value === "none") delete next[String(day)];
+    else if (value === "rest") next[String(day)] = { rest:true };
+    else if (value === "stronglifts") next[String(day)] = { programId:"stronglifts" };
+    else {
+      const [programId, dayId] = value.split("|");
+      const rec = customPrograms.find(p => p.id === programId);
+      if (!rec || !rec.days.some(d => d.id === dayId)) return;
+      next[String(day)] = { programId, dayId };
+    }
+    weeklySchedule = next;
+    await StrengthDB.put("settings", { id:"weekly-schedule", days:weeklySchedule });
+    renderProgramList(); renderProgramPanel();
+    toast(`${WEEKDAYS[day]} schedule saved.`);
   }
   function renderProgram() {
     const p = program, host = $("program-form");
@@ -465,6 +516,7 @@
         $("workout-rpe").value = w.sessionRpe ?? "";
         $("workout-notes").value = w.notes || "";
         renderWorkout();
+        if (w.focusedSession && w.exercises.length) enterFocusedSession();
         toast(`Restored your unfinished workout (saved ${new Date(rec.savedAt).toLocaleString()}).`);
       }
     } catch (err) { console.warn("Could not restore draft", err); }
@@ -534,23 +586,42 @@
   /* ---------- Plate calculator (lb) ---------- */
   const PLATE_OPTIONS = [55, 45, 35, 25, 15, 10, 5, 2.5, 1.25];
   const PLATE_COLORS = { 55:"#d97777", 45:"#6fa8dc", 35:"#f2d16b", 25:"#8cc5a3", 15:"#e8b8a4", 10:"#e8edf0", 5:"#d97777", 2.5:"#b9a7d9", 1.25:"#a8b6c0" };
-  /* limits = { plateWeight: how many are available per side }. Exact bounded search, so odd inventories still work. */
+  /* Bounded per-side search. For equal loaded weights, use fewer plates first,
+     then prefer 45 lb plates; this makes 45 + 15 win over 35 + 25 for a 60 lb side. */
   function calcPlates(target, bar, limits) {
     const need = Math.round(((target - bar) / 2) * 4);
     if (need < 0) return { error:"below" };
     const unit = p => Math.round(p * 4);
-    const items = [];
-    for (const p of [...PLATE_OPTIONS].sort((x, y) => y - x)) for (let i = 0; i < (limits[p] || 0); i++) items.push(p);
-    const cap = Math.min(need, items.reduce((sum, p) => sum + unit(p), 0));
-    const reach = new Uint8Array(cap + 1), via = new Int16Array(cap + 1).fill(-1);
-    reach[0] = 1;
-    items.forEach((p, i) => { const w = unit(p); for (let u = cap; u >= w; u--) if (!reach[u] && reach[u - w]) { reach[u] = 1; via[u] = i; } });
-    let best = cap;
-    while (!reach[best]) best--;
+    const total = PLATE_OPTIONS.reduce((sum, p) => sum + unit(p) * Math.max(0, Math.floor(Number(limits[p]) || 0)), 0);
+    const cap = Math.min(need, total);
+    const preference = [45, 55, 35, 25, 15, 10, 5, 2.5, 1.25];
+    const better = (candidate, current) => {
+      if (!current) return true;
+      const a = PLATE_OPTIONS.reduce((n, p) => n + (candidate[p] || 0), 0);
+      const b = PLATE_OPTIONS.reduce((n, p) => n + (current[p] || 0), 0);
+      if (a !== b) return a < b;
+      for (const p of preference) if ((candidate[p] || 0) !== (current[p] || 0)) return (candidate[p] || 0) > (current[p] || 0);
+      return false;
+    };
+    const best = new Array(cap + 1);
+    best[0] = Object.fromEntries(PLATE_OPTIONS.map(p => [p, 0]));
+    for (const p of PLATE_OPTIONS) {
+      const w = unit(p), count = Math.max(0, Math.floor(Number(limits[p]) || 0));
+      for (let n = 0; n < count; n++) {
+        for (let sum = cap; sum >= w; sum--) {
+          const prior = best[sum - w];
+          if (!prior) continue;
+          const candidate = { ...prior, [p]:(prior[p] || 0) + 1 };
+          if (better(candidate, best[sum])) best[sum] = candidate;
+        }
+      }
+    }
+    let loadedUnits = cap;
+    while (loadedUnits > 0 && !best[loadedUnits]) loadedUnits--;
+    const counts = best[loadedUnits] || {};
     const plates = [];
-    for (let u = best; u > 0;) { const p = items[via[u]]; plates.push(p); u -= unit(p); }
-    plates.sort((x, y) => y - x);
-    const loaded = bar + 2 * best / 4;
+    for (const p of PLATE_OPTIONS) for (let i = 0; i < (counts[p] || 0); i++) plates.push(p);
+    const loaded = bar + 2 * loadedUnits / 4;
     return { plates, loaded, shortBy:Math.round((target - loaded) * 100) / 100 };
   }
   const perSideLimits = () => Object.fromEntries(PLATE_OPTIONS.map(p => [p, Math.floor((Number(program.plateCounts[p]) || 0) / 2)]));
@@ -669,6 +740,7 @@
     $("workout-date").value = currentWorkout.date;
     $("workout-rpe").value = ""; $("workout-notes").value = "";
     renderWorkout();
+    enterFocusedSession();
     toast(skipped ? `${tpl.name} loaded. ${skipped} missing exercise${skipped === 1 ? "" : "s"} skipped.` : `${tpl.name} loaded.`);
     return true;
   }
@@ -781,12 +853,24 @@
   /* ---------- Custom programs (double progression) ---------- */
   const isProgram = r => r && r.kind === "program" && Array.isArray(r.days);
   let customPrograms = [], activeProgramId = "stronglifts", programScreen = { mode:"list" }, programDraft = null, pickerTarget = null;
+  const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  let weeklySchedule = {};
   const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
 
   async function loadCustomPrograms() {
-    customPrograms = (await StrengthDB.getAll("programs")).filter(isProgram).sort((a, b) => a.name.localeCompare(b.name));
-    const rec = await StrengthDB.get("settings", "active-program");
+    customPrograms = (await StrengthDB.getAll("programs")).filter(p => isProgram(p) && p.id !== "stronglifts").sort((a, b) => a.name.localeCompare(b.name));
+    const [rec, schedule] = await Promise.all([StrengthDB.get("settings", "active-program"), StrengthDB.get("settings", "weekly-schedule")]);
     activeProgramId = rec?.programId && customPrograms.some(p => p.id === rec.programId) ? rec.programId : "stronglifts";
+    weeklySchedule = schedule?.days && typeof schedule.days === "object" ? { ...schedule.days } : {};
+    let scheduleChanged = false;
+    for (const [weekday, assignment] of Object.entries(weeklySchedule)) {
+      if (assignment?.rest || assignment?.programId === "stronglifts") continue;
+      const scheduledProgram = customPrograms.find(p => p.id === assignment?.programId);
+      if (!scheduledProgram || !scheduledProgram.days.some(d => d.id === assignment.dayId)) {
+        delete weeklySchedule[weekday]; scheduleChanged = true;
+      }
+    }
+    if (scheduleChanged) await StrengthDB.put("settings", { id:"weekly-schedule", days:weeklySchedule });
   }
   async function setActiveProgram(id) {
     activeProgramId = id;
@@ -836,8 +920,8 @@
              barWeight:exerciseBar(ex), notes:"", defaultSets:pe.sets, defaultReps:pe.repMax, repRange:[pe.repMin, pe.repMax], progUid:pe.uid,
              warmupSets:warm, workingSets:working };
   }
-  async function startCustomDay(dayIndex) {
-    const rec = customPrograms.find(p => p.id === activeProgramId);
+  async function startCustomDay(dayIndex, programId = activeProgramId) {
+    const rec = customPrograms.find(p => p.id === programId);
     const day = rec?.days[dayIndex];
     if (!day) { toast("No active program."); return false; }
     if (currentWorkout.exercises.length && !confirm("Replace the workout in progress?")) return false;
@@ -857,6 +941,7 @@
     $("workout-date").value = currentWorkout.date;
     $("workout-rpe").value = ""; $("workout-notes").value = "";
     renderWorkout();
+    enterFocusedSession();
     toast(skipped ? `${day.name} ready. ${skipped} missing exercise${skipped === 1 ? "" : "s"} skipped.` : `${day.name} ready. Check each set when done.`);
     return true;
   }
@@ -886,16 +971,29 @@
   function renderProgramList() {
     const badge = id => id === activeProgramId ? ` <span class="badge">Active</span>` : "";
     const activate = id => id === activeProgramId ? "" : `<button class="button primary small-button" data-pg-activate="${escapeHTML(id)}">Make active</button>`;
-    const sl = `<article class="exercise-card"><h3>StrongLifts 5×5${badge("stronglifts")}</h3>
-      <p class="muted">A: Squat, Bench, Row · B: Squat, Overhead press, Deadlift. Adds weight after every successful workout.</p>
+    const sl = `<article class="exercise-card"><h3>StrongLifts 5×5${badge("stronglifts")} <span class="badge">Built-in · cannot delete</span></h3>
+      <p class="muted">A: Squat, Bench, Row · B: Squat, Overhead press, Deadlift. Weight-only progression: add weight after successful workouts; repeat or deload weight after missed reps.</p>
       <div class="set-tools">${activate("stronglifts")}<button class="button small-button" data-pg-nav="stronglifts">Settings</button></div></article>`;
     const customs = customPrograms.map(p => `<article class="exercise-card"><h3>${escapeHTML(p.name)}${badge(p.id)}</h3>
       <p class="muted">${p.days.length} day${p.days.length === 1 ? "" : "s"}: ${escapeHTML(p.days.map(d => d.name).join(", "))}. Double progression.</p>
       <div class="set-tools">${activate(p.id)}<button class="button small-button" data-pg-edit="${escapeHTML(p.id)}">Edit</button>
         <button class="button small-button" data-pg-dup="${escapeHTML(p.id)}">Duplicate</button>
         <button class="button small-button danger" data-pg-delete="${escapeHTML(p.id)}">Delete</button></div></article>`).join("");
+    const scheduleRows = WEEKDAYS.map((day, i) => {
+      const current = weeklySchedule[String(i)];
+      const currentValue = current?.rest ? "rest" : current?.programId === "stronglifts" ? "stronglifts" : current?.programId ? `${current.programId}|${current.dayId || ""}` : "none";
+      const options = [`<option value="none"${currentValue === "none" ? " selected" : ""}>Use active program</option>`,
+        `<option value="rest"${currentValue === "rest" ? " selected" : ""}>Rest day</option>`,
+        `<option value="stronglifts"${currentValue === "stronglifts" ? " selected" : ""}>StrongLifts 5×5 (A/B rotation)</option>`];
+      for (const p of customPrograms) for (const d of p.days) {
+        const value = `${p.id}|${d.id}`;
+        options.push(`<option value="${escapeHTML(value)}"${currentValue === value ? " selected" : ""}>${escapeHTML(p.name)} — ${escapeHTML(d.name)}</option>`);
+      }
+      return `<div class="schedule-row"><label for="schedule-${i}">${day}</label><select id="schedule-${i}" data-weekday-schedule="${i}">${options.join("")}</select></div>`;
+    }).join("");
     $("program-form").innerHTML = `<div class="stack">${sl}${customs}</div>
-      <p class="hint">The active program is the one the Workout tab offers to start. Each program keeps its own weights, so you can switch back and forth without losing progress.</p>`;
+      <div class="panel"><h3>Weekly schedule</h3><p class="hint">Assign a workout or rest day to each weekday. When you open Strength Companion, the Workout tab will offer today's scheduled workout. StrongLifts continues its A/B rotation; custom programs let you select a specific program day. “Use active program” keeps the normal fallback.</p>${scheduleRows}</div>
+      <p class="hint">The active program remains your fallback on days without a scheduled workout. StrongLifts is built in and cannot be deleted.</p>`;
   }
   const peFieldHTML = (label, field, value, attrs = "") => `<div><label>${label}</label><input type="number" data-pe-field="${field}" value="${value ?? ""}" ${attrs}></div>`;
   function renderProgramEditor() {
@@ -1018,9 +1116,12 @@
       await StrengthDB.put("programs", copy); await loadCustomPrograms(); renderProgramTab(); toast("Program duplicated."); return;
     }
     if (del) {
+      if (del.dataset.pgDelete === "stronglifts") { toast("StrongLifts is built in and cannot be deleted."); return; }
       const rec = customPrograms.find(p => p.id === del.dataset.pgDelete); if (!rec) return;
       if (!confirm(`Delete "${rec.name}"? Past workouts are not affected.`)) return;
       await StrengthDB.remove("programs", rec.id);
+      for (const [weekday, assignment] of Object.entries(weeklySchedule)) if (assignment.programId === rec.id) delete weeklySchedule[weekday];
+      await StrengthDB.put("settings", { id:"weekly-schedule", days:weeklySchedule });
       if (activeProgramId === rec.id) await setActiveProgram("stronglifts");
       await loadCustomPrograms(); renderProgramTab(); renderProgramPanel(); toast("Program deleted."); return;
     }
@@ -1117,6 +1218,8 @@
   }
   async function startWorkout() {
     completing = false;
+    document.body.classList.remove("focused-session");
+    $("exercise-session").hidden = true;
     currentWorkout = { id:uid(), date:today(), name:"Strength workout", sessionRpe:"", notes:"", exercises:[] };
     $("workout-name").value = currentWorkout.name;
     $("workout-date").value = currentWorkout.date;
@@ -1152,6 +1255,7 @@
   function renderWorkout() {
     scheduleDraft();
     const host = $("workout-exercises");
+    $("start-focused-workout").hidden = !currentWorkout.exercises.length;
     if (!currentWorkout.exercises.length) {
       host.className = "stack empty-state";
       host.textContent = "Add an exercise to start logging.";
@@ -1197,6 +1301,89 @@
         set[field] = field === "completed" ? input.checked : (input.value === "" ? "" : Number(input.value));
       });
     });
+  }
+
+  function enterFocusedSession() {
+    if (!currentWorkout?.exercises?.length) { toast("Add an exercise before starting the focused workout."); return; }
+    currentWorkout.focusedSession = true;
+    currentWorkout.activeExerciseIndex = Math.min(Math.max(Number(currentWorkout.activeExerciseIndex) || 0, 0), currentWorkout.exercises.length - 1);
+    while (currentWorkout.activeExerciseIndex < currentWorkout.exercises.length - 1 && allWorkingSetsComplete(currentWorkout.exercises[currentWorkout.activeExerciseIndex])) currentWorkout.activeExerciseIndex++;
+    $("exercise-session").hidden = false;
+    document.body.classList.add("focused-session");
+    renderFocusedSession();
+    scheduleDraft();
+    window.scrollTo?.(0, 0);
+  }
+  function exitFocusedSession() {
+    if (currentWorkout) currentWorkout.focusedSession = false;
+    document.body.classList.remove("focused-session");
+    $("exercise-session").hidden = true;
+    renderWorkout();
+    switchView("workout");
+  }
+  function activeExercise() {
+    const i = Math.min(Math.max(Number(currentWorkout?.activeExerciseIndex) || 0, 0), (currentWorkout?.exercises?.length || 1) - 1);
+    return currentWorkout?.exercises?.[i] || null;
+  }
+  function allWorkingSetsComplete(entry) {
+    return !!entry?.workingSets?.length && entry.workingSets.every(set => set.completed);
+  }
+  function renderFocusedSession() {
+    if (!currentWorkout?.focusedSession || !currentWorkout.exercises.length) return;
+    const index = Math.min(Math.max(Number(currentWorkout.activeExerciseIndex) || 0, 0), currentWorkout.exercises.length - 1);
+    currentWorkout.activeExerciseIndex = index;
+    const entry = currentWorkout.exercises[index];
+    const done = currentWorkout.exercises.filter(allWorkingSetsComplete).length;
+    $("session-workout-name").textContent = $("workout-name").value.trim() || currentWorkout.name || "Workout";
+    $("session-position").textContent = `Exercise ${index + 1} of ${currentWorkout.exercises.length}`;
+    $("session-progress").innerHTML = `<span>${done} of ${currentWorkout.exercises.length} exercises complete</span><div class="progress-track"><span style="width:${Math.round(done / currentWorkout.exercises.length * 100)}%"></span></div>`;
+    $("session-exercise").innerHTML = `<article class="exercise-card active-exercise-card" data-entry-id="${entry.id}">
+      <div class="card-top"><div><h2>${escapeHTML(entry.name)}</h2><p class="muted">${escapeHTML(entry.category || "")}${entry.equipment ? " · " + escapeHTML(entry.equipment) : ""}${entry.barWeight != null ? " · Bar " + fmt(entry.barWeight) + " lb" : ""}</p></div></div>
+      ${entry.instructions ? `<p class="hint">${escapeHTML(entry.instructions)}</p>` : ""}
+      ${lastNotes[entry.exerciseId] ? `<p class="last-note"><strong>Last time (${escapeHTML(lastNotes[entry.exerciseId].date)}):</strong> ${escapeHTML(lastNotes[entry.exerciseId].text)}</p>` : ""}
+      <div class="set-section"><h4>Warm-up sets</h4>${entry.warmupSets.length ? renderSetRows(entry,"warmupSets") : `<p class="muted">No warm-up sets added.</p>`}
+        <div class="set-tools"><button class="button small-button" data-action="add-warmup">Add warm-up set</button></div></div>
+      <div class="set-section"><h4>Working sets · target ${entry.defaultSets} × ${entry.repRange ? entry.repRange[0] + "–" + entry.repRange[1] : entry.defaultReps}</h4>
+        ${renderSetRows(entry,"workingSets")}
+        <div class="set-tools"><button class="button small-button" data-action="add-working">Add set</button><button class="button small-button" data-action="remove-working">Remove last set</button>
+          <button class="button small-button" data-action="plates">Plates</button>
+          <button class="button small-button" data-action="adjust" data-delta="5">All +5</button><button class="button small-button" data-action="adjust" data-delta="-5">All −5</button>
+          <button class="button small-button" data-action="adjust" data-delta="2.5">All +2.5</button><button class="button small-button" data-action="adjust" data-delta="-2.5">All −2.5</button></div>
+      </div>
+      <label for="session-note-${entry.id}">Notes for this exercise</label><textarea id="session-note-${entry.id}" data-entry-note rows="3" maxlength="500" placeholder="Pain, form cues, equipment settings…">${escapeHTML(entry.notes ?? "")}</textarea>
+      <p class="hint">${allWorkingSetsComplete(entry) ? "All working sets complete." : `${entry.workingSets.filter(s => s.completed).length} of ${entry.workingSets.length} working sets complete.`}</p>
+    </article>`;
+    $("session-previous").disabled = index === 0;
+    $("session-next").textContent = index === currentWorkout.exercises.length - 1 ? "Last exercise" : "Next exercise";
+    $("session-next").disabled = index === currentWorkout.exercises.length - 1;
+    $("session-finish").hidden = index !== currentWorkout.exercises.length - 1;
+  }
+  function advanceFocusedExercise(force = false) {
+    const entry = activeExercise();
+    if (!entry) return;
+    if (!force && !allWorkingSetsComplete(entry)) { toast("Complete all working sets first, or use Next exercise to move on manually."); return; }
+    if (currentWorkout.activeExerciseIndex < currentWorkout.exercises.length - 1) {
+      currentWorkout.activeExerciseIndex++;
+      renderFocusedSession(); scheduleDraft();
+    } else {
+      renderFocusedSession();
+      toast("All exercises are complete. Finish the workout when you're ready.");
+    }
+  }
+  function applyFirstSetWeight(entry, row) {
+    if (!entry || !row || row.dataset.type !== "workingSets") return false;
+    const card = row.closest("[data-entry-id]");
+    if (!card) return false;
+    const rows = [...card.querySelectorAll('.set-row[data-type="workingSets"]')];
+    if (rows[0] !== row) return false;
+    const first = entry.workingSets.find(set => set.id === row.dataset.setId);
+    if (!first) return false;
+    for (const set of entry.workingSets) set.weight = first.weight;
+    rows.forEach(setRow => {
+      const input = setRow.querySelector('[data-field="weight"]');
+      if (input) input.value = first.weight;
+    });
+    return true;
   }
 
   function renderExerciseLibraryFilters() {
@@ -1347,6 +1534,8 @@
     if (!currentWorkout.exercises.length) { toast("Add at least one exercise first."); return; }
     completing = true; clearTimeout(draftTimer);
     const completed = structuredClone(currentWorkout);
+    delete completed.focusedSession;
+    delete completed.activeExerciseIndex;
     completed.name = $("workout-name").value.trim() || "Strength workout";
     completed.date = $("workout-date").value || today();
     completed.sessionRpe = $("workout-rpe").value;
@@ -1455,13 +1644,17 @@
       const card=e.target.closest("[data-entry-id]"); if(card){syncEntryFromDOM(card);scheduleDraft();}
     });
     $("workout-exercises").addEventListener("change",e=>{
-      if(e.target.dataset.field!=="completed"||!e.target.checked||!program?.autoRest)return;
+      const card=e.target.closest("[data-entry-id]");
+      const entry=card && currentWorkout.exercises.find(x=>x.id===card.dataset.entryId);
       const row=e.target.closest(".set-row");
+      if(entry && e.target.dataset.field === "weight" && applyFirstSetWeight(entry,row)) { scheduleDraft(); return; }
+      if(e.target.dataset.field!=="completed"||!e.target.checked||!program?.autoRest)return;
       const r=currentWorkout.program?.rest;
       startRest(row?.dataset.type==="warmupSets"?(r?.warmup??program.restWarmup):(r?.working??program.restWorking));
     });
     $("program-panel").addEventListener("click",e=>{
       if(e.target.closest("[data-action=start-program]")) startProgramWorkout().catch(err=>toast(`Could not start: ${err.message}`));
+      if(e.target.closest("[data-action=start-scheduled]")) startScheduledWorkout().catch(err=>toast(`Could not start: ${err.message}`));
       const day=e.target.closest("[data-action=start-day]");
       if(day) startCustomDay(Number(day.dataset.day)).catch(err=>toast(`Could not start: ${err.message}`));
     });
@@ -1469,6 +1662,10 @@
       const sel=e.target.closest("[data-action=switch-program]"); if(!sel)return;
       try{ await setActiveProgram(sel.value); renderProgramPanel(); toast("Active program changed."); }
       catch(err){ toast(`Could not switch program: ${err.message}`); }
+    });
+    $("program-form").addEventListener("change",e=>{
+      const sel=e.target.closest("[data-weekday-schedule]"); if(!sel)return;
+      saveWeeklySchedule(Number(sel.dataset.weekdaySchedule),sel.value).catch(err=>toast(`Could not save schedule: ${err.message}`));
     });
     $("new-program").addEventListener("click",()=>{ programDraft=newProgramDraft(); programScreen={mode:"edit"}; renderProgramTab(); });
     $("program-form").addEventListener("click",e=>{ handleProgramClick(e).catch(err=>{ console.error(err); toast(`Program error: ${err.message}`); }); });
@@ -1552,7 +1749,7 @@
     $("rest-add").addEventListener("click",()=>adjustRest(30));
     $("rest-sub").addEventListener("click",()=>adjustRest(-30));
     $("rest-skip").addEventListener("click",stopRest);
-    document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushDraft(); else tickRest(); });
+    document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushDraft(); else { tickRest(); renderProgramPanel(); } });
     window.addEventListener("pagehide",flushDraft);
     for(const id of ["workout-name","workout-date","workout-rpe","workout-notes"]) for(const evt of ["input","change"]) $(id).addEventListener(evt,scheduleDraft);
     $("save-backup-settings").addEventListener("click",()=>{
@@ -1601,9 +1798,9 @@
       }catch(err){console.error(err);toast(`Google Drive restore failed: ${err.message}`);}
     });
     window.addEventListener("online",()=>{retryPendingCloud();retryPendingGoogleDrive();});
-    $("workout-exercises").addEventListener("click",e=>{
-      const btn=e.target.closest("[data-action]"); if(!btn)return;
-      const card=btn.closest("[data-entry-id]"); const entry=currentWorkout.exercises.find(x=>x.id===card.dataset.entryId); if(!entry)return;
+    function handleExerciseAction(btn, focused = false) {
+      const card=btn.closest("[data-entry-id]"); if(!card)return;
+      const entry=currentWorkout.exercises.find(x=>x.id===card.dataset.entryId); if(!entry)return;
       syncEntryFromDOM(card);
       const action=btn.dataset.action;
       if(action==="plates"){ openPlates(entry.workingSets.find(s=>s.weight!=="")?.weight, entry.exerciseId); return; }
@@ -1612,7 +1809,46 @@
       if(action==="add-working") entry.workingSets.push(newSet(entry.workingSets.at(-1)?.weight ?? "",entry.defaultReps,false,entry.defaultReps));
       if(action==="remove-working" && entry.workingSets.length>1) entry.workingSets.pop();
       if(action==="adjust") { const delta=Number(btn.dataset.delta); entry.workingSets.forEach(s=>{if(s.weight!=="")s.weight=Math.max(0,Number(s.weight)+delta);}); }
-      renderWorkout();
+      if(focused) renderFocusedSession(); else renderWorkout();
+      scheduleDraft();
+    }
+    $("workout-exercises").addEventListener("click",e=>{
+      const btn=e.target.closest("[data-action]"); if(btn) handleExerciseAction(btn,false);
+    });
+    $("session-exercise").addEventListener("click",e=>{
+      const btn=e.target.closest("[data-action]"); if(btn) handleExerciseAction(btn,true);
+    });
+    $("session-exercise").addEventListener("input",e=>{
+      const card=e.target.closest("[data-entry-id]"); if(card){syncEntryFromDOM(card);scheduleDraft();}
+    });
+    $("session-exercise").addEventListener("change",e=>{
+      const card=e.target.closest("[data-entry-id]");
+      if(card) syncEntryFromDOM(card);
+      const entry=card && currentWorkout.exercises.find(x=>x.id===card.dataset.entryId);
+      const row=e.target.closest(".set-row");
+      if(entry && e.target.dataset.field === "weight" && applyFirstSetWeight(entry,row)) { scheduleDraft(); return; }
+      if(entry && e.target.dataset.field === "completed" && e.target.checked) {
+        const rest=currentWorkout.program?.rest;
+        if(program?.autoRest) startRest(row?.dataset.type === "warmupSets" ? (rest?.warmup ?? program.restWarmup) : (rest?.working ?? program.restWorking));
+        if(row?.dataset.type === "workingSets" && allWorkingSetsComplete(entry)) advanceFocusedExercise(true);
+      }
+      scheduleDraft();
+    });
+    $("start-focused-workout").addEventListener("click",enterFocusedSession);
+    $("session-back").addEventListener("click",exitFocusedSession);
+    $("session-previous").addEventListener("click",()=>{
+      const card=$("session-exercise").querySelector("[data-entry-id]"); if(card)syncEntryFromDOM(card);
+      currentWorkout.activeExerciseIndex=Math.max(0,(Number(currentWorkout.activeExerciseIndex)||0)-1);
+      renderFocusedSession();scheduleDraft();
+    });
+    $("session-next").addEventListener("click",()=>{
+      const card=$("session-exercise").querySelector("[data-entry-id]"); if(card)syncEntryFromDOM(card);
+      if(!allWorkingSetsComplete(activeExercise()) && !confirm("This exercise still has incomplete working sets. Move to the next exercise anyway?"))return;
+      advanceFocusedExercise(true);
+    });
+    $("session-finish").addEventListener("click",async()=>{
+      const card=$("session-exercise").querySelector("[data-entry-id]"); if(card)syncEntryFromDOM(card);
+      try{await completeWorkout();}catch(err){completing=false;console.error(err);toast(`Could not save workout: ${err.message}`);}
     });
     $("complete-workout").addEventListener("click",async()=>{
       try { await completeWorkout(); } catch(err) { completing = false; console.error(err); toast(`Could not save workout: ${err.message}`); }

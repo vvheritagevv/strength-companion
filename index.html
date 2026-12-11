@@ -63,6 +63,7 @@
         <div class="heading-actions"><button id="save-template" class="button secondary">Save as template</button><button id="add-exercise" class="button">Add exercise</button></div>
       </div>
       <div id="workout-exercises" class="stack empty-state">Add an exercise to start logging.</div>
+      <button id="start-focused-workout" class="button primary full" hidden>Start focused workout</button>
       <div class="panel">
         <label for="workout-notes">Workout notes</label>
         <textarea id="workout-notes" rows="3" placeholder="How did the session go?"></textarea>
@@ -228,6 +229,23 @@
         <div id="snapshot-list" class="stack"></div>
         <p class="hint">The app keeps the latest 10 automatic snapshots on this device, plus the last 3 safety snapshots taken just before a restore. Snapshots don't protect against losing or clearing this device's browser data, so use Download or the backup options above to keep a copy elsewhere.</p>
       </div>
+    </section>
+    <section id="exercise-session" class="session-screen" hidden aria-live="polite">
+      <div class="session-topbar">
+        <button id="session-back" class="button secondary small-button" type="button">← Workout overview</button>
+        <span id="session-position" class="muted"></span>
+      </div>
+      <div class="session-heading">
+        <p class="eyebrow">ACTIVE EXERCISE</p>
+        <h2 id="session-workout-name">Workout</h2>
+        <div id="session-progress" class="session-progress"></div>
+      </div>
+      <div id="session-exercise" class="stack"></div>
+      <div class="session-navigation">
+        <button id="session-previous" class="button secondary" type="button">Previous</button>
+        <button id="session-next" class="button primary" type="button">Next exercise</button>
+      </div>
+      <button id="session-finish" class="button primary full" type="button" hidden>Finish workout &amp; create backup</button>
     </section>
   </main>
 

@@ -93,3 +93,26 @@ select { width:100%; color:var(--text); background:#10181f; border:1px solid var
 .pe-ex { border-top:1px solid var(--line); padding-top:.8rem; margin-top:.8rem; }
 .pe-ex .card-top { align-items:center; }
 #program-panel select { margin-bottom:.4rem; }
+
+/* Focused, one-exercise-at-a-time workout mode */
+#exercise-session { display:none; }
+body.focused-session .tabs { display:none; }
+body.focused-session main > .view { display:none !important; }
+body.focused-session #exercise-session { display:block !important; }
+.session-topbar { display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:1rem; }
+.session-heading { margin-bottom:1rem; }
+.session-heading h2 { margin:.2rem 0 .7rem; }
+.session-progress { display:grid; gap:.35rem; color:var(--muted); font-size:.8rem; }
+.progress-track { height:.45rem; overflow:hidden; border-radius:99px; background:var(--surface2); }
+.progress-track span { display:block; height:100%; border-radius:99px; background:var(--accent); transition:width .2s; }
+.active-exercise-card { padding:1.1rem; }
+.active-exercise-card h2 { font-size:1.35rem; margin:0; }
+.session-navigation { display:grid; grid-template-columns:1fr 1fr; gap:.65rem; margin-top:.8rem; }
+.session-navigation button { min-height:3rem; }
+.schedule-row { display:grid; grid-template-columns:7rem 1fr; align-items:center; gap:.7rem; padding:.35rem 0; border-top:1px solid var(--line); }
+.schedule-row label { margin:0; color:var(--text); font-size:.9rem; }
+.schedule-row select { min-width:0; }
+@media (max-width:420px) {
+  .schedule-row { grid-template-columns:1fr; gap:.2rem; }
+  .session-navigation { position:sticky; bottom:.5rem; background:var(--bg); padding:.5rem 0; }
+}
