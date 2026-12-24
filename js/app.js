@@ -261,9 +261,23 @@
              cloudUrl:$("cfg-cloud-url").value.trim(), cloudAuth:$("cfg-cloud-auth").value.trim(),
              googleDriveEnabled:$("cfg-google-drive-enabled").checked, googleClientId:$("google-client-id").value.trim() };
   }
+  function closeMoreMenu() {
+    $("more-menu").hidden = true;
+    $("more-tab").setAttribute("aria-expanded", "false");
+  }
+  function toggleMoreMenu() {
+    const open = $("more-menu").hidden;
+    $("more-menu").hidden = !open;
+    $("more-tab").setAttribute("aria-expanded", String(open));
+  }
   function switchView(name) {
     document.body.classList.toggle("focused-session", name === "workout" && !!currentWorkout?.focusedSession);
-    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+    document.querySelectorAll(".tab[data-view]").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+    /* On phones the secondary views live in the More menu; its button shows which one is open. */
+    const inMenu = $("more-menu").querySelector(`[data-view="${name}"]`);
+    $("more-tab").classList.toggle("active", !!inMenu);
+    $("more-label").textContent = inMenu ? inMenu.textContent : "More";
+    closeMoreMenu();
     document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
     if (name === "workout" && currentWorkout?.focusedSession) renderFocusedSession();
     if (name === "program") renderProgramTab();
@@ -1599,7 +1613,10 @@
   }
 
   function bindEvents() {
-    document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
+    document.querySelectorAll(".tab[data-view]").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
+    $("more-tab").addEventListener("click",e=>{ e.stopPropagation(); toggleMoreMenu(); });
+    document.addEventListener("click",e=>{ if(!$("more-menu").hidden && !e.target.closest(".more-wrap")) closeMoreMenu(); });
+    document.addEventListener("keydown",e=>{ if(e.key==="Escape" && !$("more-menu").hidden){ closeMoreMenu(); $("more-tab").focus(); } });
     $("new-workout").addEventListener("click",()=>{
       if(currentWorkout.exercises.length && !confirm("Discard the workout in progress and start a blank custom workout?")) return;
       startWorkout();

@@ -9,6 +9,17 @@ h1,h2,h3,p { margin-top:0; } h1 { font-size:1.45rem; margin:0; } h2 { margin:0; 
 .tabs { display:flex; overflow:auto; gap:.35rem; padding:.6rem max(1rem,calc((100vw - 760px)/2)); background:var(--surface); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
 .tab { border:0; border-radius:8px; background:transparent; color:var(--muted); padding:.65rem .85rem; white-space:nowrap; }
 .tab.active { background:var(--surface2); color:var(--text); }
+/* Phone navigation: four main tabs plus a More menu for the rest. Wider screens show every tab. */
+.more-wrap { display:none; position:relative; }
+.more-menu { position:absolute; right:0; top:calc(100% + .35rem); min-width:11rem; display:grid; gap:.15rem; padding:.35rem; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px #0009; z-index:6; }
+.more-menu[hidden] { display:none; }
+.more-menu .tab { text-align:left; width:100%; }
+@media (max-width:640px) {
+  .tabs { overflow:visible; flex-wrap:wrap; gap:.15rem; padding-left:.6rem; padding-right:.6rem; }
+  .tabs > .tab-extra { display:none; }
+  .more-wrap { display:block; margin-left:auto; }
+  .tab { padding:.65em .5em; font-size:clamp(.8rem, 3.6vw, .95rem); }
+}
 main { max-width:760px; margin:auto; padding:1.1rem 1rem 4rem; }
 .view { display:none; } .view.active { display:block; }
 .section-heading { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin:.25rem 0 1rem; }

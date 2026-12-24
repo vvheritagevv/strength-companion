@@ -24,13 +24,24 @@
     <button class="tab active" data-view="workout">Workout</button>
     <button class="tab" data-view="program">Program</button>
     <button class="tab" data-view="templates">Templates</button>
-    <button class="tab" data-view="exercises">Exercises</button>
-    <button class="tab" data-view="history">History</button>
-    <button class="tab" data-view="calendar">Calendar</button>
-    <button class="tab" data-view="progress">Progress</button>
+    <button class="tab tab-extra" data-view="exercises">Exercises</button>
+    <button class="tab tab-extra" data-view="history">History</button>
+    <button class="tab tab-extra" data-view="calendar">Calendar</button>
+    <button class="tab tab-extra" data-view="progress">Progress</button>
     <button class="tab" data-view="plates">Plates</button>
-    <button class="tab" data-view="settings">Settings</button>
-    <button class="tab" data-view="backup">Backup</button>
+    <button class="tab tab-extra" data-view="settings">Settings</button>
+    <button class="tab tab-extra" data-view="backup">Backup</button>
+    <div class="more-wrap">
+      <button id="more-tab" class="tab more-tab" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="more-menu"><span id="more-label">More</span> <span aria-hidden="true">▾</span></button>
+      <div id="more-menu" class="more-menu" hidden>
+        <button class="tab" data-view="exercises">Exercises</button>
+        <button class="tab" data-view="history">History</button>
+        <button class="tab" data-view="calendar">Calendar</button>
+        <button class="tab" data-view="progress">Progress</button>
+        <button class="tab" data-view="settings">Settings</button>
+        <button class="tab" data-view="backup">Backup</button>
+      </div>
+    </div>
   </nav>
 
   <main>
