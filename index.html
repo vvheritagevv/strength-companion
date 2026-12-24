@@ -179,6 +179,20 @@
         <input id="set-bar" type="number" step="0.5" min="0" inputmode="decimal">
         <p class="hint">Used when an exercise has no bar of its own. Set a different bar (a 15 lb curl bar, for example) on that exercise in the Exercises tab. Changes save automatically.</p>
       </div>
+      <div class="panel">
+        <h3>Rest timer</h3>
+        <label class="check-row"><input type="checkbox" id="set-auto-rest"> Start the rest timer when I check a set</label>
+        <div class="inline-fields">
+          <div><label for="set-rest-work">Working sets (seconds)</label><input id="set-rest-work" type="number" step="5" min="10" max="900" inputmode="numeric"></div>
+          <div><label for="set-rest-warm">Warm-ups (seconds)</label><input id="set-rest-warm" type="number" step="5" min="10" max="900" inputmode="numeric"></div>
+        </div>
+        <p class="hint">These rest times are used for StrongLifts, templates and custom workouts. Custom programs can set their own rest times in the program editor. Changes save automatically.</p>
+      </div>
+      <div class="panel">
+        <h3>Backup file download</h3>
+        <label class="check-row"><input type="checkbox" id="cfg-auto-download"> Download a backup file to this device when I complete a workout</label>
+        <p class="hint">Off by default. Some phones block automatic downloads; you can always download a full backup from the Backup tab. Changes save automatically.</p>
+      </div>
     </section>
 
     <section id="view-backup" class="view">
@@ -193,11 +207,6 @@
         <p class="warning-text">Restoring replaces the app's current data. A safety snapshot of your current data is saved first, so you can undo it from the snapshot list below.</p>
         <input id="restore-file" type="file" accept=".json,application/json">
         <button id="restore-backup" class="button danger">Restore selected backup</button>
-      </div>
-      <div class="panel">
-        <h3>Automatic backups after each workout</h3>
-        <label class="check-row"><input type="checkbox" id="cfg-auto-download"> Download a backup file to this device</label>
-        <p class="hint">The file download is a local copy. Keep it somewhere outside this device for disaster recovery.</p>
       </div>
       <div class="panel">
         <h3>Google Drive backup</h3>
@@ -278,7 +287,7 @@
         <div><label for="exercise-sets">Working sets</label><input id="exercise-sets" type="number" min="1" max="20" value="5" required></div>
         <div><label for="exercise-reps">Target reps</label><input id="exercise-reps" type="number" min="1" max="100" value="5" required></div>
       </div>
-      <div class="dialog-actions"><button type="button" class="button secondary" id="cancel-exercise">Cancel</button><button type="submit" class="button primary">Save exercise</button></div>
+      <div class="dialog-actions"><button type="button" class="button danger dialog-delete" id="delete-exercise" hidden>Delete</button><button type="button" class="button secondary" id="cancel-exercise">Cancel</button><button type="submit" class="button primary">Save exercise</button></div>
     </form>
   </dialog>
 

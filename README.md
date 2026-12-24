@@ -6,14 +6,14 @@ An offline-first strength training PWA built with plain HTML, CSS, and JavaScrip
 
 - IndexedDB storage (separate stores for exercises, programs, workouts, settings, backups)
 - Starter 5×5 exercise library
-- Custom exercise create/edit
+- Custom exercise create/edit/delete (past workouts and progress keep deleted exercises)
 - Exercise library JSON import
 - Individual warm-up and working sets
 - Per-set weight and actual reps
 - Add/remove sets during a session
 - Global weight adjustment that preserves differences between sets
 - Previous workout values prefilled set-by-set
-- Workout history
+- Workout history, with delete from History or the Calendar
 - Automatic local snapshot after completing a workout (keeps latest 10)
 - Built-in StrongLifts 5x5 program: protected from deletion, A/B rotation, auto warm-ups, weight-only progression (+5 lb / +10 lb deadlift), repeat on failure, deload after 3 failures
 - Focused workout mode: program/template workouts open one exercise at a time; completing all working sets advances to the next exercise, with previous/next navigation and a workout overview
@@ -27,11 +27,11 @@ An offline-first strength training PWA built with plain HTML, CSS, and JavaScrip
 - Calendar view of workouts with per-day details and a shortcut to log a workout on a chosen date
 - Exercise library and add-exercise picker can both be filtered by category chips, equipment chips and a search box; the library shows matching-result counts and has a clear-filters control
 - Custom programs: build multi-day programs from your exercise library with double progression (work up a rep range, then add weight); switch the active program from the Workout tab or the Program tab; add exercises to a program day from a saved template
-- Rest timer (auto-starts when a set is checked, +/-30s, vibrate and beep)
+- Rest timer (optionally auto-starts when a set is checked, +/-30s, vibrate and beep); on/off and rest times are on the Settings page
 - Custom workouts via the Custom workout button
 - Snapshot restore: restore or download any automatic snapshot; a safety snapshot of your current data is taken before every restore
 - Full JSON export and restore
-- Backup after every completed workout: optional file download, optional WebDAV/custom HTTPS endpoint, and optional Google Drive upload
+- Backup after every completed workout: optional file download (off by default, toggled in Settings), optional WebDAV/custom HTTPS endpoint, and optional Google Drive upload
 - Google Drive backups use a visible `My Drive/Strength Companion Backups` folder; restore can load a selected Drive backup
 - Google Drive uses Google's browser OAuth token flow and the narrow `drive.file` permission; access tokens remain in memory and are never written to local storage
 - Google Drive keeps the latest 10 dated backups; older app-created backups are deleted after a successful upload

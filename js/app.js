@@ -29,7 +29,7 @@
 
   /* ---------- Backup settings (kept in localStorage so they are never exported or wiped by a restore) ---------- */
   const CFG_KEY = "sc-backup-config";
-  const CFG_DEFAULTS = { autoDownload:true, cloudEnabled:false, cloudUrl:"", cloudAuth:"", pendingCloud:false, lastDownload:"", lastCloud:"", lastError:"", googleDriveEnabled:false, googleClientId:"", googleFolderId:"", pendingGoogleDrive:false, lastGoogleDrive:"", lastGoogleDriveError:"" };
+  const CFG_DEFAULTS = { autoDownload:false, cloudEnabled:false, cloudUrl:"", cloudAuth:"", pendingCloud:false, lastDownload:"", lastCloud:"", lastError:"", googleDriveEnabled:false, googleClientId:"", googleFolderId:"", pendingGoogleDrive:false, lastGoogleDrive:"", lastGoogleDriveError:"" };
   const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
   const GOOGLE_FOLDER_NAME = "Strength Companion Backups";
   let googleTokenClient = null;
@@ -248,7 +248,6 @@
   }
   function loadBackupForm() {
     const cfg = loadCfg();
-    $("cfg-auto-download").checked = cfg.autoDownload;
     $("cfg-cloud-enabled").checked = cfg.cloudEnabled;
     $("cfg-cloud-url").value = cfg.cloudUrl;
     $("cfg-cloud-auth").value = cfg.cloudAuth;
@@ -257,7 +256,7 @@
     renderBackupStatus();
   }
   function readBackupForm() {
-    return { autoDownload:$("cfg-auto-download").checked, cloudEnabled:$("cfg-cloud-enabled").checked,
+    return { cloudEnabled:$("cfg-cloud-enabled").checked,
              cloudUrl:$("cfg-cloud-url").value.trim(), cloudAuth:$("cfg-cloud-auth").value.trim(),
              googleDriveEnabled:$("cfg-google-drive-enabled").checked, googleClientId:$("google-client-id").value.trim() };
   }
@@ -473,11 +472,9 @@
           <div><label for="pg-round">Round to (lb)</label><input id="pg-round" type="number" step="0.5" min="0.5" value="${p.rounding}"></div>
           <div><label for="pg-fails">Failures before deload</label><input id="pg-fails" type="number" step="1" min="1" value="${p.failsToDeload}"></div>
           <div><label for="pg-deload">Deload (%)</label><input id="pg-deload" type="number" step="1" min="1" max="50" value="${p.deloadPct}"></div>
-          <div><label for="pg-rest-work">Rest after working set (s)</label><input id="pg-rest-work" type="number" step="5" min="10" value="${p.restWorking}"></div>
-          <div><label for="pg-rest-warm">Rest after warm-up (s)</label><input id="pg-rest-warm" type="number" step="5" min="10" value="${p.restWarmup}"></div>
         </div>
         <label class="check-row"><input type="checkbox" id="pg-warmups"${p.warmups ? " checked" : ""}> Add warm-up sets automatically</label>
-        <label class="check-row"><input type="checkbox" id="pg-auto-rest"${p.autoRest ? " checked" : ""}> Start rest timer when I check a set</label>
+        <p class="hint">Rest timer settings are on the Settings page.</p>
         <button class="button primary full" data-action="save-program">Save program</button></div>`;
   }
   async function saveProgramForm() {
@@ -487,10 +484,7 @@
     program.rounding = num("pg-round", 0.5, 2.5);
     program.failsToDeload = Math.round(num("pg-fails", 1, 3));
     program.deloadPct = num("pg-deload", 1, 10);
-    program.restWorking = Math.round(num("pg-rest-work", 10, 180));
-    program.restWarmup = Math.round(num("pg-rest-warm", 10, 60));
     program.warmups = $("pg-warmups").checked;
-    program.autoRest = $("pg-auto-rest").checked;
     for (const k of Object.keys(LIFTS)) {
       program.lifts[k].weight = num(`pg-w-${k}`, 0, program.lifts[k].weight);
       program.lifts[k].inc = num(`pg-i-${k}`, 0, program.lifts[k].inc);
@@ -687,6 +681,10 @@
   function renderSettings() {
     if (!program) return;
     $("set-bar").value = program.barWeight;
+    $("set-auto-rest").checked = !!program.autoRest;
+    $("set-rest-work").value = program.restWorking;
+    $("set-rest-warm").value = program.restWarmup;
+    $("cfg-auto-download").checked = loadCfg().autoDownload;
     $("settings-plates").innerHTML = PLATE_OPTIONS.map(p => {
       const n = Math.max(0, Math.floor(Number(program.plateCounts[p]) || 0));
       return `<div class="plate-count-row"><span class="plate" style="background:${PLATE_COLORS[p] || "#a8b6c0"}">${p}</span>
@@ -1450,7 +1448,8 @@
     };
     return `<article class="history-card"><div class="card-top"><div><h3>${escapeHTML(w.name)}</h3><p class="muted">${escapeHTML(friendlyDate(w.date))} · ${exercises.length} exercise${exercises.length === 1 ? "" : "s"}</p></div><strong>${w.sessionRpe ? "RPE " + escapeHTML(w.sessionRpe) : ""}</strong></div>
       ${exercises.map(e => `<p class="muted"><strong>${escapeHTML(e.name)}</strong> — ${(e.workingSets || []).filter(s => s.completed).length}/${(e.workingSets || []).length} working sets completed${top(e)}</p>${e.notes ? `<p class="hint">Note: ${escapeHTML(e.notes)}</p>` : ""}`).join("")}
-      ${w.notes ? `<p class="hint">${escapeHTML(w.notes)}</p>` : ""}</article>`;
+      ${w.notes ? `<p class="hint">${escapeHTML(w.notes)}</p>` : ""}
+      <div class="set-tools"><button class="button small-button danger" data-delete-workout="${escapeHTML(w.id)}">Delete</button></div></article>`;
   }
   async function renderHistory() {
     const workouts = (await StrengthDB.getAll("workouts")).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""));
@@ -1546,7 +1545,36 @@
     $("exercise-sets").value = ex?.defaultSets || 5;
     $("exercise-reps").value = ex?.defaultReps || 5;
     $("exercise-bar").value = exerciseBar(ex) ?? "";
+    $("delete-exercise").hidden = !ex;
     $("exercise-dialog").showModal();
+  }
+  /* Past workouts keep their own copy of the exercise name, so history and progress are unaffected. */
+  async function deleteExercise(id) {
+    const ex = await StrengthDB.get("exercises", id);
+    if (!ex) { toast("Exercise not found."); return false; }
+    const programs = await StrengthDB.getAll("programs");
+    const uses = x => x.exerciseId === ex.id;
+    const templates = programs.filter(isTemplate).filter(t => t.exercises.some(uses)).map(t => t.name);
+    const customs = programs.filter(isProgram).filter(p => p.days.some(d => d.exercises.some(uses))).map(p => p.name);
+    const lift = Object.keys(LIFTS).find(k => program.lifts[k].exerciseId === ex.id);
+    const warnings = [];
+    if (templates.length) warnings.push(`It is in ${templates.length === 1 ? "the template" : "these templates"}: ${templates.join(", ")}. ${templates.length === 1 ? "That template" : "They"} will skip it.`);
+    if (customs.length) warnings.push(`It is in ${customs.length === 1 ? "the program" : "these programs"}: ${customs.join(", ")}. ${customs.length === 1 ? "That program" : "They"} will skip it.`);
+    if (lift) warnings.push(`StrongLifts uses it for ${LIFTS[lift].short}, so it will be added back the next time you start a StrongLifts workout.`);
+    if (!confirm(`Delete "${ex.name}" from your library? Past workouts and progress keep it.${warnings.length ? "\n\n" + warnings.join("\n\n") : ""}`)) return false;
+    await StrengthDB.remove("exercises", ex.id);
+    toast(`"${ex.name}" deleted.`);
+    return true;
+  }
+  async function deleteWorkout(id) {
+    const w = await StrengthDB.get("workouts", id);
+    if (!w) { toast("Workout not found."); return; }
+    if (!confirm(`Delete "${w.name}" from ${friendlyDate(w.date)}?\n\nIt is removed from history, the calendar and progress. Program weights are not changed. Automatic snapshots taken before now still contain it.`)) return;
+    await StrengthDB.remove("workouts", w.id);
+    await loadLastNotes();
+    await renderHistory();
+    await renderCalendar();
+    toast("Workout deleted.");
   }
 
   async function completeWorkout() {
@@ -1647,6 +1675,14 @@
     $("create-exercise").addEventListener("click",()=>openExerciseDialog());
     $("close-exercise-dialog").addEventListener("click",()=>$("exercise-dialog").close());
     $("cancel-exercise").addEventListener("click",()=>$("exercise-dialog").close());
+    $("delete-exercise").addEventListener("click",async()=>{
+      try{ if(await deleteExercise($("exercise-id").value)){ $("exercise-dialog").close(); await renderExercises(); } }
+      catch(err){ toast(`Could not delete exercise: ${err.message}`); }
+    });
+    for(const id of ["history-list","cal-detail"]) $(id).addEventListener("click",e=>{
+      const b=e.target.closest("[data-delete-workout]"); if(!b)return;
+      deleteWorkout(b.dataset.deleteWorkout).catch(err=>toast(`Could not delete workout: ${err.message}`));
+    });
     $("close-picker").addEventListener("click",()=>$("picker-dialog").close());
     $("exercise-form").addEventListener("submit",async e=>{
       e.preventDefault();
@@ -1768,6 +1804,20 @@
       if(!(v>=0)){ $("set-bar").value=program.barWeight; return; }
       program.barWeight=v;
       try{ await StrengthDB.put("programs",program); toast("Bar weight saved."); }catch(err){ toast(`Could not save: ${err.message}`); }
+    });
+    $("set-auto-rest").addEventListener("change",async()=>{
+      program.autoRest=$("set-auto-rest").checked;
+      try{ await StrengthDB.put("programs",program); toast(program.autoRest?"Rest timer will start automatically.":"Rest timer won't start automatically."); }catch(err){ toast(`Could not save: ${err.message}`); }
+    });
+    for(const [id,key,fallback] of [["set-rest-work","restWorking",180],["set-rest-warm","restWarmup",60]]) $(id).addEventListener("change",async()=>{
+      const v=Number($(id).value);
+      if(!(v>=10&&v<=900)){ $(id).value=program[key]??fallback; toast("Rest time must be 10 to 900 seconds."); return; }
+      program[key]=Math.round(v);
+      try{ await StrengthDB.put("programs",program); toast("Rest time saved."); }catch(err){ toast(`Could not save: ${err.message}`); }
+    });
+    $("cfg-auto-download").addEventListener("change",()=>{
+      saveCfg({autoDownload:$("cfg-auto-download").checked});
+      toast($("cfg-auto-download").checked?"A backup file will download after each workout.":"Backup file download turned off.");
     });
     $("rest-add").addEventListener("click",()=>adjustRest(30));
     $("rest-sub").addEventListener("click",()=>adjustRest(-30));
