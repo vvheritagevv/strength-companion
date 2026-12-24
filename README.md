@@ -5,7 +5,7 @@ An offline-first strength training PWA built with plain HTML, CSS, and JavaScrip
 ## Current foundation
 
 - IndexedDB storage (separate stores for exercises, programs, workouts, settings, backups)
-- Starter 5×5 exercise library
+- Built-in library of about 150 exercises out of the box (`js/exercise-library.js`): barbell, trap bar, dumbbell, kettlebell, EZ-bar, landmine, cable, machine and bodyweight lifts, plus power/jumps, carries, grip, neck, core and conditioning work suited to team and wrestling offseason training. Existing installs can add any missing ones from the Exercises tab without touching exercises they've edited
 - Custom exercise create/edit/delete (past workouts and progress keep deleted exercises)
 - Exercise library JSON import
 - Individual warm-up and working sets
@@ -21,7 +21,7 @@ An offline-first strength training PWA built with plain HTML, CSS, and JavaScrip
 - Weekly program schedule: assign StrongLifts, a specific custom-program day, or a rest day to each weekday; the Workout tab identifies today's scheduled workout
 - In-progress workout autosaves and is restored after a reload or app close
 - Progress chart per exercise (top set or estimated 1RM) and a plate calculator (lb) that uses the plates you own (set counts in Settings); among equally loaded combinations it prefers fewer plates, then 45 lb plates
-- Ready-made exercise library for adjustable dumbbells, kettlebells, barbell and EZ-bar: `examples/exercises-library.json` (import it from the Exercises tab)
+- Home-gym exercise library for adjustable dumbbells, kettlebells, barbell and EZ-bar: `examples/exercises-library.json` (import it from the Exercises tab; most of it is already in the built-in library)
 - Custom workout templates: save any workout as a template, start it later with weights from your last session
 - Per-exercise notes: a notes box on every exercise in a workout, shown in history and progress, with last session's note as a reminder next time
 - Calendar view of workouts with per-day details and a shortcut to log a workout on a chosen date

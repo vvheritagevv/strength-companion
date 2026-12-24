@@ -109,6 +109,11 @@
       </div>
       <div id="exercise-list" class="stack"></div>
       <div class="panel">
+        <h3>Built-in exercise library</h3>
+        <p class="hint">Adds the app's built-in exercises (barbell, trap bar, dumbbell, kettlebell, cable, machine, bodyweight, power, carries, grip, neck and conditioning) that aren't already in your library. Exercises you already have, or have edited, are left alone.</p>
+        <button id="add-builtin-exercises" class="button secondary">Add missing built-in exercises</button>
+      </div>
+      <div class="panel">
         <h3>Import exercise library</h3>
         <p class="hint">Import a Strength Companion exercise JSON file. Existing exercises with matching IDs are updated; matching names are skipped to avoid duplicates.</p>
         <input id="exercise-import-file" type="file" accept=".json,application/json">
@@ -324,6 +329,7 @@
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="js/storage.js"></script>
+  <script src="js/exercise-library.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

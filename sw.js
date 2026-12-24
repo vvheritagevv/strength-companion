@@ -1,10 +1,11 @@
-const CACHE_NAME = "strength-companion-v23";
+const CACHE_NAME = "strength-companion-v24";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
   "./css/style.css",
   "./js/storage.js",
+  "./js/exercise-library.js",
   "./js/app.js",
   "./assets/icons/icon.svg"
 ];

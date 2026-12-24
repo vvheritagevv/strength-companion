@@ -56,6 +56,26 @@
     });
   }
 
+  /* Writes many records in one transaction: all of them are saved, or none are. */
+  async function putAll(storeName, values) {
+    const db = await openDB();
+    const tx = db.transaction(storeName, "readwrite");
+    const done = new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(values);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("Database write aborted."));
+    });
+    try {
+      const store = tx.objectStore(storeName);
+      for (const value of values) store.put(value);
+    } catch (err) {
+      try { tx.abort(); } catch {}
+      done.catch(() => {});
+      throw err;
+    }
+    return done;
+  }
+
   async function remove(storeName, id) {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -127,5 +147,5 @@
     return obj.data;
   }
 
-  window.StrengthDB = { openDB, getAll, get, put, remove, snapshot, exportAll, replaceAll, validateBackup, STORES };
+  window.StrengthDB = { openDB, getAll, get, put, putAll, remove, snapshot, exportAll, replaceAll, validateBackup, STORES };
 })();

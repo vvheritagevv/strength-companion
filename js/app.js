@@ -819,8 +819,8 @@
   async function loadLastNotes() { lastNotes = buildLastNotes(await StrengthDB.getAll("workouts")); }
 
   /* ---------- Add-exercise picker: category + equipment filters, search ---------- */
-  const CATEGORY_ORDER = ["chest", "back", "shoulders", "arms", "legs", "posterior chain", "core", "full body"];
-  const EQUIPMENT_ORDER = ["barbell", "ez-bar", "dumbbell", "adjustable dumbbells", "kettlebell", "machine", "cable", "bodyweight"];
+  const CATEGORY_ORDER = ["chest", "back", "shoulders", "arms", "legs", "posterior chain", "core", "power", "full body", "neck & grip", "conditioning"];
+  const EQUIPMENT_ORDER = ["barbell", "trap bar", "ez-bar", "dumbbell", "adjustable dumbbells", "kettlebell", "landmine", "machine", "cable", "bodyweight", "band", "medicine ball", "sled"];
   let pickerExercises = [], pickerCategory = "", pickerEquipment = "", pickerQuery = "";
   let libraryExercises = [], libraryCategory = "", libraryEquipment = "", libraryQuery = "";
   const categoryLabel = ex => (ex.category || "").trim() || "Other";
@@ -1609,6 +1609,16 @@
     await startWorkout();
   }
 
+  /* Adds built-in exercises that aren't already in the library (matched by id or name), never overwriting existing ones. */
+  async function addBuiltInExercises() {
+    const library = Array.isArray(window.STRENGTH_DEFAULT_LIBRARY) ? window.STRENGTH_DEFAULT_LIBRARY : [];
+    const existing = await StrengthDB.getAll("exercises");
+    const ids = new Set(existing.map(e => e.id)), names = new Set(existing.map(e => e.name.toLowerCase()));
+    const missing = library.filter(e => !ids.has(e.id) && !names.has(e.name.toLowerCase())).map(e => ({ ...e }));
+    if (missing.length) await StrengthDB.putAll("exercises", missing);
+    return { added:missing.length, total:library.length };
+  }
+
   async function importExerciseFile() {
     const file = $("exercise-import-file").files[0];
     if (!file) { toast("Choose an exercise JSON file first."); return; }
@@ -1926,6 +1936,12 @@
     $("complete-workout").addEventListener("click",async()=>{
       try { await completeWorkout(); } catch(err) { completing = false; console.error(err); toast(`Could not save workout: ${err.message}`); }
     });
+    $("add-builtin-exercises").addEventListener("click",async()=>{
+      try{
+        const r=await addBuiltInExercises(); await renderExercises();
+        toast(r.added?`Added ${r.added} built-in exercise${r.added===1?"":"s"}. ${r.total-r.added} were already in your library.`:"You already have every built-in exercise.");
+      }catch(err){ toast(`Could not add exercises: ${err.message}`); }
+    });
     $("import-exercises").addEventListener("click",async()=>{try{await importExerciseFile();}catch(err){toast(`Import failed: ${err.message}`);}});
     $("snapshot-list").addEventListener("click",async e=>{
       const b=e.target.closest("[data-snap-action]"); if(!b)return;
@@ -1960,7 +1976,8 @@
         const starter=[
           ["Barbell squat","Legs","Barbell"],["Bench press","Chest","Barbell"],["Barbell row","Back","Barbell"],["Overhead press","Shoulders","Barbell"],["Deadlift","Posterior chain","Barbell"]
         ];
-        for(const [name,category,equipment] of starter) await StrengthDB.put("exercises",{id:uid(),name,category,equipment,instructions:"",defaultSets:5,defaultReps:5});
+        await StrengthDB.putAll("exercises",starter.map(([name,category,equipment])=>({id:uid(),name,category,equipment,instructions:"",defaultSets:5,defaultReps:5})));
+        await addBuiltInExercises();
       }
       currentWorkout={id:uid(),date:today(),name:"Strength workout",sessionRpe:"",notes:"",exercises:[]};
       $("workout-date").value=today();
