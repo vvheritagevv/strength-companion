@@ -71,16 +71,24 @@
     const db = await openDB();
     const names = STORES.filter(n => n !== "backups");
     const tx = db.transaction(names, "readwrite");
-    for (const name of names) {
-      const store = tx.objectStore(name);
-      store.clear();
-      for (const item of (data[name] || [])) store.put(item);
-    }
-    return new Promise((resolve, reject) => {
+    const done = new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error("Restore aborted."));
     });
+    try {
+      for (const name of names) {
+        const store = tx.objectStore(name);
+        store.clear();
+        for (const item of (data[name] || [])) store.put(item);
+      }
+    } catch (err) {
+      /* A synchronous put() failure does not abort the transaction on its own; without this the clears would commit. */
+      try { tx.abort(); } catch {}
+      done.catch(() => {});
+      throw err;
+    }
+    return done;
   }
 
   const SNAPSHOT_LIMITS = { automatic: 10, "pre-restore": 3 };
@@ -113,6 +121,8 @@
     }
     for (const name of STORES.filter(n => n !== "backups")) {
       if (!Array.isArray(obj.data[name])) throw new Error(`Backup is missing the ${name} collection.`);
+      const bad = obj.data[name].findIndex(item => !item || typeof item !== "object" || !((typeof item.id === "string" && item.id) || Number.isFinite(item.id)));
+      if (bad !== -1) throw new Error(`Backup ${name} entry ${bad + 1} is missing a valid id.`);
     }
     return obj.data;
   }

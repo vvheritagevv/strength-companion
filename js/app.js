@@ -1531,6 +1531,7 @@
   }
 
   async function completeWorkout() {
+    if (completing) return;
     if (!currentWorkout.exercises.length) { toast("Add at least one exercise first."); return; }
     completing = true; clearTimeout(draftTimer);
     const completed = structuredClone(currentWorkout);
