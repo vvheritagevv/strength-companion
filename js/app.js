@@ -85,12 +85,17 @@
     if (googleDriveFolderId || cfg.googleFolderId) {
       const id = googleDriveFolderId || cfg.googleFolderId;
       try {
-        await driveRequest(`files/${encodeURIComponent(id)}?fields=id,name,mimeType`);
-        googleDriveFolderId = id;
-        return id;
+        /* A trashed folder still returns 200, so check the flag; otherwise backups would go into the trash. */
+        const folder = await driveRequest(`files/${encodeURIComponent(id)}?fields=id,name,mimeType,trashed`);
+        if (!folder?.trashed) {
+          googleDriveFolderId = id;
+          return id;
+        }
       } catch (err) {
         if (!String(err.message).includes("404")) throw err;
       }
+      googleDriveFolderId = "";
+      saveCfg({ googleFolderId:"" });
     }
     const q = `'root' in parents and name = '${GOOGLE_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
     const params = new URLSearchParams({ q, spaces:"drive", pageSize:"100", fields:"files(id,name,mimeType)" });
