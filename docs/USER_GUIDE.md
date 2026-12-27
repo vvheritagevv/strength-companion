@@ -2,6 +2,8 @@
 
 Strength Companion is a training log that runs in your web browser and works offline. Everything you log stays on your device unless you turn on a backup. This guide walks through every part of the app.
 
+Screenshots are taken at phone width with demo data.
+
 ## Contents
 
 1. [Getting started](#getting-started)
@@ -77,6 +79,8 @@ On the **Workout** tab:
 
 Starting something new while a workout is in progress asks before replacing it.
 
+<p><img src="images/workout-today.png" alt="Workout tab showing today's scheduled EMOM day with a Start today's workout button" width="300"></p>
+
 ### Workout details
 
 - **Workout name** and **Date**. The date defaults to today. Change it to log a session from another day.
@@ -98,6 +102,8 @@ Each exercise card has **Warm-up sets** and **Working sets**. Each set row has:
 - A **checkbox**: tick it when the set is done
 
 Only ticked working sets count toward progress charts and program progression. Warm-ups are never counted.
+
+<p><img src="images/workout-logging.png" alt="An exercise card with warm-up and working sets, some ticked, and last session's note" width="300"></p>
 
 ### Shortcuts on each exercise
 
@@ -141,6 +147,8 @@ Program and template workouts open in **focused mode**: one exercise at a time, 
 - **← Workout overview** goes back to the full list with every exercise.
 - On the last exercise, **Finish workout & create backup** completes the session.
 
+<p><img src="images/focused-mode.png" alt="Focused mode showing one exercise, with the rest timer running at the bottom" width="300"></p>
+
 ---
 
 ## Rest timer
@@ -175,6 +183,13 @@ EMOM means "every minute on the minute". At the start of each minute you do your
 2. Tap **Start EMOM** on the timer panel.
 3. A **10 second "Get ready"** countdown gives you time to pick up the weight.
 4. Work through the intervals. The timer starts at the current exercise's first unticked set.
+
+<p>
+  <img src="images/emom-ready.png" alt="EMOM timer ready to start, showing 1:00 and the first exercise" width="300">
+  <img src="images/emom-upnext.png" alt="EMOM timer in the 10-second warning on the last minute of swings, with the Up next box showing goblet squats" width="300">
+</p>
+
+*Left: ready to start. Right: last minute of swings, inside the 10-second warning, with the **Up next** box.*
 
 ### What you'll hear and see
 
@@ -264,6 +279,11 @@ Build your own multi-day program on the **Program** tab with **New program**.
 
 ### Building a program
 
+<p>
+  <img src="images/program-editor-emom.png" alt="Program editor with an EMOM day: interval field and exercises measured in minutes" width="300">
+  <img src="images/program-editor-weight.png" alt="Program editor showing the Increase the weight automatically checkbox unticked for kettlebell exercises" width="300">
+</p>
+
 - **Program name** and **rest times** for working sets and warm-ups.
 - **Days:** add as many as you like, and rename each one. Days run in order and then start over.
 - **Exercises:** add them one at a time with **Add exercise**, or all at once with **Add from template**. Reorder them with ↑ ↓.
@@ -297,6 +317,8 @@ The box starts **unticked** for kettlebell exercises and for every exercise on a
 
 ### Managing programs
 
+<p><img src="images/programs.png" alt="Programs tab with StrongLifts and a custom Kettlebell strength program" width="300"></p>
+
 - **Make active:** the active program is what the Workout tab offers on days with nothing scheduled. You can also switch programs from the Workout tab.
 - **Edit**, **Duplicate** and **Delete** are on each program card. Deleting a program never affects past workouts.
 
@@ -313,11 +335,15 @@ At the bottom of the **Program** tab, choose what happens on each day of the wee
 
 On the day, the Workout tab shows the scheduled workout with a **Start today's workout** button.
 
+<p><img src="images/weekly-schedule.png" alt="Weekly schedule with StrongLifts, kettlebell days and a rest day assigned" width="300"></p>
+
 ---
 
 ## Templates
 
 A template is a saved workout: its exercises, sets, reps, warm-ups and EMOM setting.
+
+<p><img src="images/templates.png" alt="Templates tab with the built-in Kettlebell EMOM and a user template" width="300"></p>
 
 - **Save one:** build a workout, then tap **Save as template** and give it a name. Using an existing name replaces that template.
 - **Start one:** use **Start** on the Templates tab, or **From template** on the Workout tab.
@@ -334,6 +360,8 @@ Exercises you've since deleted from your library are skipped, and you'll see a m
 The **Exercises** tab lists every exercise you can use. New installs come with about 150 built-in exercises: barbell, trap bar, dumbbell, kettlebell, EZ-bar, landmine, cable, machine and bodyweight lifts, plus jumps, carries, grip, neck, core and conditioning work.
 
 ### Finding exercises
+
+<p><img src="images/exercises.png" alt="Exercise library filtered to kettlebell exercises" width="300"></p>
 
 Use the search box and the **Category** and **Equipment** chips. The line underneath shows how many exercises match. **Clear filters** resets everything.
 
@@ -366,12 +394,16 @@ Every completed workout, newest first. Each card shows the date, the exercises w
 
 **Delete** removes a workout from history, the calendar and progress charts. Program weights don't change.
 
+<p><img src="images/history.png" alt="History showing a Kettlebell EMOM and a StrongLifts workout" width="300"></p>
+
 ### Calendar
 
 - Use **‹ ›** to change month and **Today** to jump back.
 - Days with workouts are shaded. **A** or **B** marks a StrongLifts workout; a dot marks any other workout.
 - Tap a day to see its workouts below the calendar.
 - **Log a workout on this date** sets the Workout tab's date to that day, for filling in a session you forgot to log.
+
+<p><img src="images/calendar.png" alt="Calendar for December with A/B and dot markers and a selected day" width="300"></p>
 
 ---
 
@@ -383,6 +415,8 @@ Pick an exercise and what to show:
 - **Estimated 1RM:** an estimate of your one-rep max, from the Epley formula (weight × (1 + reps ÷ 30))
 
 Below the chart you'll see the start, latest, change and best values, then your last 10 sessions with any notes. Only ticked working sets count.
+
+<p><img src="images/progress.png" alt="Progress chart of barbell squat top set weight rising over a month" width="300"></p>
 
 ---
 
@@ -396,11 +430,15 @@ It only uses the plates you own (set them in Settings). Among equal options it p
 
 The **Plates** button on any exercise during a workout opens the calculator with that weight already filled in.
 
+<p><img src="images/plates.png" alt="Plate calculator loading 225 lb with two 45 lb plates per side" width="300"></p>
+
 ---
 
 ## Settings
 
 Settings save as soon as you change them.
+
+<p><img src="images/settings.png" alt="Settings tab with the plate inventory" width="300"></p>
 
 - **Plates you own:** enter the **total** count of each plate size, counting both sides. 4 plates means 2 per side; an odd plate is a spare. **Reset to defaults** restores the starting set.
 - **Default bar:** used by any exercise without its own bar weight.
@@ -412,6 +450,8 @@ Settings save as soon as you change them.
 ## Backup and restore
 
 Your data is only on this device, so keep a copy somewhere else.
+
+<p><img src="images/backup.png" alt="Backup tab with full backup and restore" width="300"></p>
 
 ### Full backup
 
