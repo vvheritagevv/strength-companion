@@ -67,6 +67,12 @@
             <input id="workout-rpe" type="number" min="1" max="10" step="0.5" placeholder="1–10">
           </div>
         </div>
+        <label class="check-row"><input type="checkbox" id="workout-emom"> EMOM: a timer starts a new set every interval</label>
+        <div id="workout-emom-fields" hidden>
+          <label for="workout-emom-interval">Interval (seconds)</label>
+          <input id="workout-emom-interval" type="number" min="10" max="600" step="5" value="60" inputmode="numeric">
+          <p class="hint">Each working set is one interval, so 10 working sets is 10 minutes on that exercise. Exercises run back to back in order. Start the timer from the focused workout screen.</p>
+        </div>
       </div>
 
       <div class="section-heading compact">
@@ -264,6 +270,25 @@
         <p class="eyebrow">ACTIVE EXERCISE</p>
         <h2 id="session-workout-name">Workout</h2>
         <div id="session-progress" class="session-progress"></div>
+      </div>
+      <div id="emom-panel" class="emom-panel" hidden aria-live="off">
+        <p id="emom-phase" class="eyebrow">EMOM</p>
+        <strong id="emom-clock" class="emom-clock">1:00</strong>
+        <p id="emom-detail" class="emom-detail"></p>
+        <div id="emom-upnext" class="emom-upnext" hidden>
+          <p class="eyebrow" id="emom-upnext-label">UP NEXT</p>
+          <strong id="emom-upnext-name"></strong>
+          <p id="emom-upnext-detail" class="muted"></p>
+        </div>
+        <p id="emom-next" class="muted"></p>
+        <div class="emom-buttons">
+          <button id="emom-start" class="button primary" type="button">Start EMOM</button>
+          <button id="emom-pause" class="button" type="button" hidden>Pause</button>
+          <button id="emom-resume" class="button primary" type="button" hidden>Resume</button>
+          <button id="emom-skip" class="button secondary" type="button" hidden>Skip</button>
+          <button id="emom-stop" class="button secondary" type="button" hidden>Stop</button>
+        </div>
+        <p class="hint">10 second lead-in. Two beeps with 10 seconds left, then 3-2-1. Each set is checked off when its interval ends; fix the reps if you came up short.</p>
       </div>
       <div id="session-exercise" class="stack"></div>
       <div class="session-navigation">

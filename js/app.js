@@ -417,7 +417,7 @@
       const dayIndex = scheduledProgram?.days.findIndex(d => d.id === scheduled.dayId) ?? -1;
       if (scheduledProgram && dayIndex >= 0) {
         const day = scheduledProgram.days[dayIndex];
-        const summary = day.exercises.map(pe => `${pe.name} ${pe.sets}×${pe.repMin}–${pe.repMax}`).join(" · ");
+        const summary = daySummary(day, false);
         host.innerHTML = `<p class="eyebrow">TODAY'S SCHEDULE</p><h3>${escapeHTML(scheduledProgram.name)} · ${escapeHTML(day.name)}</h3><p class="muted">${escapeHTML(summary)}</p><button class="button primary full" data-action="start-scheduled">Start today's workout</button><p class="hint">Your weekly schedule selected this workout for ${WEEKDAYS[new Date().getDay()]}.</p>`;
         return;
       }
@@ -711,12 +711,40 @@
   async function loadTemplates() {
     return (await StrengthDB.getAll("programs")).filter(isTemplate).sort((a, b) => a.name.localeCompare(b.name));
   }
+  /* Built-in templates are added once if missing. Save a workout over one (same name) to customize it; it can't be deleted. */
+  const BUILTIN_TEMPLATES = [{
+    id:"builtin-kettlebell-emom", kind:"template", builtin:true, name:"Kettlebell EMOM",
+    description:"30 minutes, one set at the top of every minute. Per-arm moves: do both arms inside the minute.",
+    emom:{ interval:60 },
+    exercises:[
+      { exerciseId:"lib-kettlebell-swing", name:"Kettlebell swing", sets:10, reps:10, weight:null, warmups:[] },
+      { exerciseId:"lib-kettlebell-goblet-squat", name:"Kettlebell goblet squat", sets:8, reps:8, weight:null, warmups:[] },
+      { exerciseId:"lib-kettlebell-suitcase-hold", name:"Kettlebell suitcase hold", sets:6, reps:20, weight:null, warmups:[], perArm:true },
+      { exerciseId:"lib-kettlebell-row", name:"Kettlebell row", sets:6, reps:8, weight:null, warmups:[], perArm:true }
+    ]
+  }];
+  async function ensureBuiltinTemplates() {
+    const library = Array.isArray(window.STRENGTH_DEFAULT_LIBRARY) ? window.STRENGTH_DEFAULT_LIBRARY : [];
+    const [programs, exercises] = await Promise.all([StrengthDB.getAll("programs"), StrengthDB.getAll("exercises")]);
+    const ids = new Set(exercises.map(e => e.id)), names = new Set(exercises.map(e => e.name.toLowerCase()));
+    const needed = new Map();
+    for (const tpl of BUILTIN_TEMPLATES) {
+      if (programs.some(p => p.id === tpl.id)) continue;
+      for (const te of tpl.exercises) {
+        const ex = library.find(e => e.id === te.exerciseId);
+        if (ex && !ids.has(ex.id) && !names.has(ex.name.toLowerCase())) needed.set(ex.id, { ...ex });
+      }
+      const now = new Date().toISOString();
+      await StrengthDB.put("programs", { ...structuredClone(tpl), createdAt:now, updatedAt:now });
+    }
+    if (needed.size) await StrengthDB.putAll("exercises", [...needed.values()]);
+  }
   function templateExercisesFromWorkout(workout) {
     return workout.exercises.map(e => {
       const last = e.workingSets.at(-1)?.weight;
       return { exerciseId:e.exerciseId, name:e.name, sets:e.workingSets.length || e.defaultSets || 5, reps:e.defaultReps || 5,
                weight:(last === "" || last === undefined) ? null : Number(last),
-               warmups:e.warmupSets.map(s => ({ weight:s.weight, reps:s.reps })) };
+               warmups:e.warmupSets.map(s => ({ weight:s.weight, reps:s.reps })), ...(e.perArm ? { perArm:true } : {}) };
     });
   }
   function latestEntries(workouts) {
@@ -735,7 +763,7 @@
     const warm = warmSrc.map(s => newSet(s.weight, s.reps ?? s.targetReps ?? 5, false, s.targetReps || s.reps || 5));
     return { id:uid(), exerciseId:ex.id, name:ex.name, category:ex.category || "", equipment:ex.equipment || "",
              instructions:ex.instructions || "", barWeight:exerciseBar(ex), notes:"", defaultSets:count, defaultReps:target,
-             warmupSets:warm, workingSets:working };
+             ...(te.perArm ? { perArm:true } : {}), warmupSets:warm, workingSets:working };
   }
   async function startTemplateWorkout(id) {
     const tpl = await StrengthDB.get("programs", id);
@@ -752,7 +780,8 @@
     }
     if (!entries.length) { toast("None of this template's exercises are in your library anymore."); return false; }
     completing = false;
-    currentWorkout = { id:uid(), date:today(), name:tpl.name, sessionRpe:"", notes:"", templateId:tpl.id, exercises:entries };
+    currentWorkout = { id:uid(), date:today(), name:tpl.name, sessionRpe:"", notes:"", templateId:tpl.id, exercises:entries,
+      ...(tpl.emom ? { emom:{ interval:clampInt(tpl.emom.interval || 60, 10, 600) } } : {}) };
     $("workout-name").value = currentWorkout.name;
     $("workout-date").value = currentWorkout.date;
     $("workout-rpe").value = ""; $("workout-notes").value = "";
@@ -774,7 +803,9 @@
     if (existing && !confirm(`Replace the existing template "${existing.name}"?`)) return;
     const now = new Date().toISOString();
     await StrengthDB.put("programs", { id:existing?.id || `template-${uid()}`, kind:"template", name,
-      createdAt:existing?.createdAt || now, updatedAt:now, exercises:templateExercisesFromWorkout(currentWorkout) });
+      ...(existing?.builtin ? { builtin:true, description:existing.description || "" } : {}),
+      createdAt:existing?.createdAt || now, updatedAt:now, emom:currentWorkout.emom ? { interval:emomInterval() } : null,
+      exercises:templateExercisesFromWorkout(currentWorkout) });
     $("template-dialog").close();
     await renderTemplates();
     toast(`Template "${name}" saved.`);
@@ -785,13 +816,14 @@
     if (!host) return;
     host.className = list.length ? "stack" : "stack empty-state";
     host.innerHTML = list.length ? list.map(t => `
-      <article class="exercise-card"><div class="card-top"><div><h3>${escapeHTML(t.name)}</h3>
+      <article class="exercise-card"><div class="card-top"><div><h3>${escapeHTML(t.name)}${t.emom ? ` <span class="badge">EMOM</span>` : ""}${t.builtin ? ` <span class="badge">Built-in</span>` : ""}</h3>
         <p class="muted">${t.exercises.length} exercise${t.exercises.length === 1 ? "" : "s"}</p></div></div>
-        <p class="muted">${t.exercises.map(e => `${escapeHTML(e.name)} ${e.sets}×${e.reps}${e.weight ? " @ " + fmt(e.weight) : ""}`).join(" · ")}</p>
+        ${t.description ? `<p class="hint">${escapeHTML(t.description)}</p>` : ""}
+        <p class="muted">${t.exercises.map(e => `${escapeHTML(e.name)} ${t.emom ? `${e.sets}${Number(t.emom.interval) === 60 ? " min" : `×${t.emom.interval}s`} × ${e.reps}` : `${e.sets}×${e.reps}`}${e.perArm ? "/arm" : ""}${e.weight ? " @ " + fmt(e.weight) : ""}`).join(" · ")}</p>
         <div class="set-tools">
           <button class="button primary small-button" data-template-action="start" data-id="${escapeHTML(t.id)}">Start</button>
           <button class="button small-button" data-template-action="rename" data-id="${escapeHTML(t.id)}">Rename</button>
-          <button class="button danger small-button" data-template-action="delete" data-id="${escapeHTML(t.id)}">Delete</button>
+          ${t.builtin ? "" : `<button class="button danger small-button" data-template-action="delete" data-id="${escapeHTML(t.id)}">Delete</button>`}
         </div></article>`).join("")
       : "No templates yet. Build a workout, then tap Save as template.";
   }
@@ -898,12 +930,17 @@
              days:[{ id:uid(), name:"Day 1", exercises:[] }] };
   }
   /* Double progression: hit the top of the rep range on every set and the weight goes up; otherwise keep the weight and build reps. */
-  function nextDoubleProgression(pe, sets) {
+  /* Kettlebells jump in big fixed sizes, so kettlebell exercises and EMOM days don't add weight on their own.
+     Older saved exercises without the setting follow their day: off on EMOM days, on otherwise. */
+  const autoWeight = (pe, day) => pe.autoWeight ?? !day?.emom;
+  function nextDoubleProgression(pe, sets, increaseWeight = true) {
     if (!sets.some(s => s.completed)) return null;
     const lifted = Math.max(0, ...sets.map(s => Number(s.weight) || 0));
     const base = lifted > 0 ? lifted : (Number(pe.weight) || 0);
     const allDone = sets.length >= pe.sets && sets.every(s => s.completed);
     const reps = sets.map(s => Number(s.reps) || 0);
+    /* Weight stays where you set it; next time starts from the reps you just did. */
+    if (!increaseWeight) return { status:"hold", weight:base, lastReps:reps };
     if (allDone && reps.every(r => r >= pe.repMax)) return { status:"increase", weight:base + (Number(pe.increment) || 0), lastReps:[] };
     if (allDone && reps.every(r => r >= pe.repMin)) return { status:"build", weight:base, lastReps:reps };
     return { status:"repeat", weight:base, lastReps:[] };
@@ -911,12 +948,12 @@
   async function applyCustomProgression(workout) {
     const rec = await StrengthDB.get("programs", workout.program.customId);
     if (!isProgram(rec)) return [];
-    const all = rec.days.flatMap(d => d.exercises);
+    const all = rec.days.flatMap(d => d.exercises.map(pe => ({ pe, day:d })));
     const notes = [];
     for (const entry of workout.exercises) {
-      const pe = all.find(x => x.uid === entry.progUid);
+      const { pe, day } = all.find(x => x.pe.uid === entry.progUid) || {};
       if (!pe) continue;
-      const result = nextDoubleProgression(pe, entry.workingSets);
+      const result = nextDoubleProgression(pe, entry.workingSets, autoWeight(pe, day));
       if (!result) continue;
       pe.weight = result.weight > 0 ? result.weight : pe.weight;
       pe.lastReps = result.lastReps;
@@ -953,7 +990,8 @@
     if (!entries.length) { toast("None of this day's exercises are in your library anymore."); return false; }
     completing = false;
     currentWorkout = { id:uid(), date:today(), name:`${rec.name}: ${day.name}`.slice(0, 80), sessionRpe:"", notes:"",
-      program:{ id:"custom", customId:rec.id, day:day.name, dayId:day.id, dayIndex, rest:{ working:rec.restWorking, warmup:rec.restWarmup } }, exercises:entries };
+      program:{ id:"custom", customId:rec.id, day:day.name, dayId:day.id, dayIndex, rest:{ working:rec.restWorking, warmup:rec.restWarmup } }, exercises:entries,
+      ...(day.emom ? { emom:{ interval:clampInt(day.emom.interval || 60, 10, 600) } } : {}) };
     $("workout-name").value = currentWorkout.name;
     $("workout-date").value = currentWorkout.date;
     $("workout-rpe").value = ""; $("workout-notes").value = "";
@@ -961,6 +999,11 @@
     enterFocusedSession();
     toast(skipped ? `${day.name} ready. ${skipped} missing exercise${skipped === 1 ? "" : "s"} skipped.` : `${day.name} ready. Check each set when done.`);
     return true;
+  }
+  function daySummary(day, withWeight) {
+    const iv = day.emom ? clampInt(day.emom.interval || 60, 10, 600) : 0;
+    const list = day.exercises.map(pe => `${pe.name} ${day.emom ? (iv === 60 ? `${pe.sets} min` : `${pe.sets}×${iv}s`) + ` × ${pe.repMin}–${pe.repMax}` : `${pe.sets}×${pe.repMin}–${pe.repMax}`}${withWeight && pe.weight ? " @ " + fmt(pe.weight) : ""}`).join(" · ");
+    return day.emom ? `EMOM (every ${iv === 60 ? "minute" : iv + "s"}) · ${list}` : list;
   }
   function programSwitcherHTML() {
     if (!customPrograms.length) return "";
@@ -971,7 +1014,7 @@
   function renderCustomPanel(host, rec) {
     const idx = Math.min(Math.max(Number(rec.next) || 0, 0), rec.days.length - 1);
     const day = rec.days[idx];
-    const summary = day.exercises.map(pe => `${pe.name} ${pe.sets}×${pe.repMin}–${pe.repMax}${pe.weight ? " @ " + fmt(pe.weight) : ""}`).join(" · ");
+    const summary = daySummary(day, true);
     const others = rec.days.map((d, i) => i === idx ? "" : `<button class="button small-button" data-action="start-day" data-day="${i}">${escapeHTML(d.name)}</button>`).join("");
     host.innerHTML = `${programSwitcherHTML()}<p class="eyebrow">${escapeHTML(rec.name.toUpperCase())}</p><h3>Next: ${escapeHTML(day.name)}</h3><p class="muted">${escapeHTML(summary)}</p>
       <button class="button primary full" data-action="start-day" data-day="${idx}">Start ${escapeHTML(day.name)}</button>
@@ -1018,17 +1061,20 @@
     const days = d.days.map((day, di) => `<div class="panel day-card" data-day="${di}">
       <div class="card-top"><input class="day-name" data-pe="day-name" value="${escapeHTML(day.name)}" maxlength="40" aria-label="Day name">
         <button class="button small-button danger" data-pe-action="remove-day"${d.days.length < 2 ? " disabled" : ""}>Remove day</button></div>
+      <label class="check-row"><input type="checkbox" data-pe="day-emom"${day.emom ? " checked" : ""}> EMOM day: one set every interval, exercises back to back</label>
+      ${day.emom ? `<div class="inline-fields"><div><label>Interval (seconds)</label><input type="number" data-pe="day-emom-interval" min="10" max="600" step="5" value="${escapeHTML(day.emom.interval)}"></div></div>` : ""}
       ${day.exercises.length ? day.exercises.map((ex, ei) => `<div class="pe-ex" data-ex="${ei}">
         <div class="card-top"><strong>${escapeHTML(ex.name)}</strong><div class="set-tools">
           <button class="button small-button" data-pe-action="ex-up" aria-label="Move up">↑</button><button class="button small-button" data-pe-action="ex-down" aria-label="Move down">↓</button>
           <button class="button small-button danger" data-pe-action="remove-ex">Remove</button></div></div>
         <div class="inline-fields">
-          ${peFieldHTML("Sets", "sets", ex.sets, 'min="1" max="20" step="1"')}
+          ${day.emom ? peFieldHTML(Number(day.emom.interval) === 60 ? "Minutes" : "Intervals", "sets", ex.sets, 'min="1" max="60" step="1"') : peFieldHTML("Sets", "sets", ex.sets, 'min="1" max="20" step="1"')}
           ${peFieldHTML("Weight (lb)", "weight", ex.weight, 'min="0" step="0.5" placeholder="Set it first workout"')}
           ${peFieldHTML("Min reps", "repMin", ex.repMin, 'min="1" max="100" step="1"')}
           ${peFieldHTML("Max reps", "repMax", ex.repMax, 'min="1" max="100" step="1"')}
-          ${peFieldHTML("Add on success (lb)", "increment", ex.increment, 'min="0" step="0.5"')}
+          ${autoWeight(ex, day) ? peFieldHTML("Add on success (lb)", "increment", ex.increment, 'min="0" step="0.5"') : ""}
         </div>
+        <label class="check-row"><input type="checkbox" data-pe-field="autoWeight"${autoWeight(ex, day) ? " checked" : ""}> Increase the weight automatically</label>
         <label class="check-row"><input type="checkbox" data-pe-field="warmup"${ex.warmup ? " checked" : ""}> Add warm-up sets</label></div>`).join("") : `<p class="muted">No exercises yet.</p>`}
       <div class="set-tools"><button class="button secondary" data-pe-action="add-exercise">Add exercise</button>
         <button class="button secondary" data-pe-action="add-template">Add from template</button></div></div>`).join("");
@@ -1037,7 +1083,7 @@
       <div class="panel"><label for="pe-name">Program name</label><input id="pe-name" value="${escapeHTML(d.name)}" maxlength="60">
         <div class="inline-fields"><div><label for="pe-rest-work">Rest after working set (s)</label><input id="pe-rest-work" type="number" min="10" step="5" value="${d.restWorking}"></div>
         <div><label for="pe-rest-warm">Rest after warm-up (s)</label><input id="pe-rest-warm" type="number" min="10" step="5" value="${d.restWarmup}"></div></div>
-        <p class="hint">Double progression: you work within a rep range. Reach the max reps on every set and the weight goes up by "Add on success" next time. Until then you keep the weight and try to beat your reps. Days run in order and repeat.</p></div>
+        <p class="hint">Double progression: you work within a rep range. Reach the max reps on every set and the weight goes up by "Add on success" next time. Until then you keep the weight and try to beat your reps. Untick "Increase the weight automatically" (the default for kettlebells and EMOM days) to keep the weight until you change it yourself. Days run in order and repeat.</p></div>
       ${days}
       <button class="button secondary full" data-pe-action="add-day">Add day</button>
       <button class="button primary full" data-pe-action="save">Save program</button>`;
@@ -1047,9 +1093,11 @@
     for (const day of d.days) {
       if (!day.name.trim()) return "Give every day a name.";
       if (!day.exercises.length) return `${day.name} needs at least one exercise.`;
+      if (day.emom && !(Number(day.emom.interval) >= 10 && Number(day.emom.interval) <= 600)) return `${day.name}: EMOM interval must be 10 to 600 seconds.`;
+      const maxSets = day.emom ? 60 : 20;
       for (const ex of day.exercises) {
         const sets = Number(ex.sets), min = Number(ex.repMin), max = Number(ex.repMax), inc = Number(ex.increment);
-        if (!(sets >= 1 && sets <= 20)) return `${ex.name}: sets must be 1 to 20.`;
+        if (!(sets >= 1 && sets <= maxSets)) return `${ex.name}: ${day.emom ? "intervals" : "sets"} must be 1 to ${maxSets}.`;
         if (!(min >= 1 && max >= min && max <= 100)) return `${ex.name}: max reps must be at least min reps.`;
         if (ex.weight !== null && !(Number(ex.weight) >= 0)) return `${ex.name}: weight can't be negative.`;
         if (!(inc >= 0 && inc <= 100)) return `${ex.name}: "Add on success" must be 0 to 100.`;
@@ -1062,15 +1110,15 @@
     return { ...d, name:d.name.trim().slice(0, 60), updatedAt:new Date().toISOString(),
       restWorking:clampInt(d.restWorking, 10, 900), restWarmup:clampInt(d.restWarmup, 10, 900),
       next:Math.min(Math.max(Number(d.next) || 0, 0), d.days.length - 1),
-      days:d.days.map(day => ({ ...day, name:day.name.trim().slice(0, 40), exercises:day.exercises.map(ex => ({ ...ex,
-        sets:clampInt(ex.sets, 1, 20), repMin:clampInt(ex.repMin, 1, 100), repMax:clampInt(ex.repMax, 1, 100),
+      days:d.days.map(day => ({ ...day, name:day.name.trim().slice(0, 40), emom:day.emom ? { interval:clampInt(day.emom.interval, 10, 600) } : null, exercises:day.exercises.map(ex => ({ ...ex,
+        sets:clampInt(ex.sets, 1, day.emom ? 60 : 20), repMin:clampInt(ex.repMin, 1, 100), repMax:clampInt(ex.repMax, 1, 100),
         weight:ex.weight === null || ex.weight === "" ? null : Number(ex.weight), increment:Number(ex.increment) || 0, lastReps:ex.lastReps || [] })) })) };
   }
   let templatePickerTarget = null;
   function newProgramExercise(ex, { sets, repMax, weight, warmup }) {
     const max = clampInt(repMax || 10, 1, 100);
     return { uid:uid(), exerciseId:ex.id, name:ex.name, sets:clampInt(sets || 3, 1, 20), repMin:Math.max(1, Math.round(max * 0.7)), repMax:max,
-             weight:weight > 0 ? weight : null, increment:5, warmup:warmup ?? /barbell|ez/i.test(ex.equipment || ""), lastReps:[] };
+             weight:weight > 0 ? weight : null, increment:5, autoWeight:!/kettlebell/i.test(ex.equipment || ""), warmup:warmup ?? /barbell|ez/i.test(ex.equipment || ""), lastReps:[] };
   }
   /* Weight comes from the last time you did the exercise, else the template's weight. */
   function programExerciseFromTemplate(te, ex, prev) {
@@ -1113,10 +1161,23 @@
     else if (t.id === "pe-rest-work") d.restWorking = Number(t.value);
     else if (t.id === "pe-rest-warm") d.restWarmup = Number(t.value);
     else if (t.dataset.pe === "day-name") d.days[t.closest(".day-card").dataset.day].name = t.value;
+    else if (t.dataset.pe === "day-emom") {
+      const day = d.days[t.closest(".day-card").dataset.day];
+      if (!!day.emom !== t.checked) {
+        day.emom = t.checked ? { interval:60 } : null;
+        if (t.checked) day.exercises.forEach(x => { x.autoWeight = false; });
+        renderProgramEditor();
+      }
+    }
+    else if (t.dataset.pe === "day-emom-interval") {
+      const day = d.days[t.closest(".day-card").dataset.day];
+      if (day.emom) day.emom.interval = Number(t.value);
+    }
     else if (t.dataset.peField) {
       const ex = d.days[t.closest(".day-card").dataset.day].exercises[t.closest(".pe-ex").dataset.ex];
       const f = t.dataset.peField;
-      if (ex) ex[f] = f === "warmup" ? t.checked : f === "weight" ? (t.value === "" ? null : Number(t.value)) : Number(t.value);
+      if (ex && f === "autoWeight") { if (autoWeight(ex, d.days[t.closest(".day-card").dataset.day]) !== t.checked) { ex.autoWeight = t.checked; renderProgramEditor(); } }
+      else if (ex) ex[f] = f === "warmup" ? t.checked : f === "weight" ? (t.value === "" ? null : Number(t.value)) : Number(t.value);
     }
   }
   async function handleProgramClick(e) {
@@ -1182,17 +1243,30 @@
 
   /* ---------- Rest timer ---------- */
   let timerEnd = 0, timerInt = null, audioCtx = null;
-  function beep() {
-    try {
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.connect(g); g.connect(audioCtx.destination);
-      o.frequency.value = 880; g.gain.value = 0.2;
-      o.start(); o.stop(audioCtx.currentTime + 0.5);
-    } catch { /* audio is optional */ }
+  /* Must run inside a tap/click so mobile browsers allow sound. */
+  function ensureAudio() {
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch { /* optional */ }
+    return audioCtx;
   }
+  /* Plays one tone at an audio-clock time (seconds); returns the oscillator so a scheduled tone can be cancelled. */
+  function tone(freq, duration, when, volume = 0.22) {
+    try {
+      if (!audioCtx) return null;
+      const t = Math.max(audioCtx.currentTime, when ?? audioCtx.currentTime);
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "square"; o.frequency.value = freq;
+      g.gain.setValueAtTime(volume, t);
+      g.gain.setValueAtTime(volume, t + duration - 0.02);
+      g.gain.linearRampToValueAtTime(0, t + duration);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t); o.stop(t + duration);
+      return o;
+    } catch { return null; /* audio is optional */ }
+  }
+  function beep() { tone(880, 0.5); }
   function startRest(seconds) {
     if (!seconds) return;
-    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch { /* optional */ }
+    ensureAudio();
     timerEnd = Date.now() + seconds * 1000;
     $("rest-timer").hidden = false;
     clearInterval(timerInt);
@@ -1213,6 +1287,238 @@
     $("rest-time").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   }
   function adjustRest(delta) { if (timerInt) { timerEnd += delta * 1000; tickRest(); } }
+
+  /* ---------- EMOM timer ----------
+     Each working set is one interval. A slot is { entryId, setId, leadIn? }; when an interval ends its set is
+     checked and the timer moves to the next unchecked working set, then on to the next exercise. Beeps are
+     scheduled ahead on the audio clock so they stay on time even when timer ticks arrive late. */
+  const EMOM_LEAD_IN = 10;
+  const emom = { state:"idle", workoutId:null, slot:null, endsAt:0, remaining:0, interval:null, scheduled:new Map(), wakeLock:null };
+  const emomInterval = () => clampInt(currentWorkout?.emom?.interval || 60, 10, 600);
+  const emomUnit = () => emomInterval() === 60 ? "Minute" : "Interval";
+  const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${pad2(s % 60)}`; };
+  function emomResolve(slot) {
+    if (!slot || !currentWorkout) return null;
+    const e = currentWorkout.exercises.findIndex(x => x.id === slot.entryId);
+    if (e < 0) return null;
+    return { e, s:currentWorkout.exercises[e].workingSets.findIndex(x => x.id === slot.setId) };
+  }
+  /* First unchecked working set at or after exercise e, set s. */
+  function emomFindFrom(e, s = 0) {
+    const list = currentWorkout?.exercises || [];
+    for (; e < list.length; e++, s = 0) {
+      const sets = list[e].workingSets;
+      for (let i = Math.max(0, s); i < sets.length; i++) if (!sets[i].completed) return { entryId:list[e].id, setId:sets[i].id };
+    }
+    return null;
+  }
+  function emomAfter(slot) {
+    const at = emomResolve(slot);
+    if (!at) return emomFindFrom(Number(currentWorkout?.activeExerciseIndex) || 0);
+    return emomFindFrom(at.e, at.s < 0 ? 0 : at.s + 1);
+  }
+  function emomSlotInfo(slot) {
+    const at = emomResolve(slot);
+    if (!at || at.s < 0) return null;
+    const entry = currentWorkout.exercises[at.e];
+    return { ...at, entry, set:entry.workingSets[at.s] };
+  }
+  function playCue(kind, when) {
+    const at = when ?? audioCtx?.currentTime ?? 0;
+    if (kind === "warn") return [tone(660, 0.12, at), tone(660, 0.12, at + 0.2)];
+    if (kind === "count") return [tone(880, 0.15, at)];
+    if (kind === "go") return [tone(1320, 0.45, at)];
+    return [tone(1320, 0.2, at), tone(1320, 0.2, at + 0.3), tone(1760, 0.7, at + 0.6)];
+  }
+  function emomIsFinal(slot) { return !!slot && !slot.leadIn && !emomAfter(slot); }
+  function scheduleEmomCues() {
+    if (emom.state !== "running" || !audioCtx || !emom.slot) return;
+    const now = Date.now();
+    const cues = [];
+    if (!emom.slot.leadIn && emom.interval > 12) cues.push([10, "warn"]);
+    cues.push([3, "count"], [2, "count"], [1, "count"], [0, emomIsFinal(emom.slot) ? "done" : "go"]);
+    for (const [offset, kind] of cues) {
+      const key = `${emom.endsAt}:${offset}`;
+      if (emom.scheduled.has(key)) continue;
+      const lead = emom.endsAt - offset * 1000 - now;
+      if (lead > 1500 || lead < -250) continue;
+      emom.scheduled.set(key, playCue(kind, audioCtx.currentTime + Math.max(0, lead) / 1000));
+    }
+  }
+  function cancelEmomCues() {
+    for (const list of emom.scheduled.values()) for (const o of list) { try { o?.stop(); } catch { /* already stopped */ } }
+    emom.scheduled.clear();
+  }
+  async function holdWakeLock() {
+    try {
+      if (!navigator.wakeLock || emom.wakeLock || document.hidden) return;
+      const lock = await navigator.wakeLock.request("screen");
+      if (emom.state !== "running") { lock.release(); return; }
+      emom.wakeLock = lock;
+      lock.addEventListener("release", () => { if (emom.wakeLock === lock) emom.wakeLock = null; });
+    } catch { /* keeping the screen on is optional */ }
+  }
+  function dropWakeLock() { try { emom.wakeLock?.release(); } catch { /* ignore */ } emom.wakeLock = null; }
+  function syncSessionCard() {
+    const card = $("session-exercise").querySelector("[data-entry-id]");
+    if (card) syncEntryFromDOM(card);
+  }
+  function startEmomTicks() { clearInterval(emom.ticker); emom.ticker = setInterval(emomTick, 200); }
+  function startEmom() {
+    if (!currentWorkout?.emom) return;
+    syncSessionCard();
+    const first = emomFindFrom(Number(currentWorkout.activeExerciseIndex) || 0);
+    if (!first) { toast("Every working set from here on is already checked. Uncheck sets or go back an exercise to run the timer."); return; }
+    ensureAudio(); stopRest(); cancelEmomCues();
+    Object.assign(emom, { state:"running", workoutId:currentWorkout.id, slot:{ ...first, leadIn:true }, interval:emomInterval(), endsAt:Date.now() + EMOM_LEAD_IN * 1000 });
+    holdWakeLock(); startEmomTicks();
+    followEmomSlot();
+  }
+  function pauseEmom() {
+    if (emom.state !== "running") return;
+    emom.remaining = Math.max(0, emom.endsAt - Date.now());
+    emom.state = "paused";
+    clearInterval(emom.ticker); cancelEmomCues(); dropWakeLock();
+    renderFocusedSession();
+  }
+  function resumeEmom() {
+    if (emom.state !== "paused") return;
+    syncSessionCard();
+    ensureAudio(); stopRest();
+    const at = emomResolve(emom.slot);
+    const active = Number(currentWorkout.activeExerciseIndex) || 0;
+    const slotSet = at && at.s >= 0 ? currentWorkout.exercises[at.e].workingSets[at.s] : null;
+    if (!at || at.e !== active || !slotSet || slotSet.completed) {
+      /* You moved to another exercise (or changed sets) while paused: start there with a fresh lead-in. */
+      const next = emomFindFrom(active);
+      if (!next) { toast("Every working set from here on is already checked."); return; }
+      emom.slot = { ...next, leadIn:true };
+      emom.remaining = EMOM_LEAD_IN * 1000;
+    }
+    emom.state = "running";
+    emom.endsAt = Date.now() + emom.remaining;
+    holdWakeLock(); startEmomTicks();
+    followEmomSlot();
+  }
+  function stopEmom(render = true) {
+    clearInterval(emom.ticker); cancelEmomCues(); dropWakeLock();
+    Object.assign(emom, { state:"idle", slot:null, endsAt:0, remaining:0, workoutId:null });
+    if (render && currentWorkout?.focusedSession) renderFocusedSession();
+  }
+  function skipEmom() {
+    if (emom.state !== "running") return;
+    cancelEmomCues();
+    emom.endsAt = Date.now();
+    emomTick(true);
+  }
+  /* Ends the current interval. Returns false when the whole EMOM is finished. */
+  function emomBoundary(silent) {
+    const finished = emom.slot;
+    const final = emomIsFinal(finished);
+    if (!silent && !emom.scheduled.has(`${emom.endsAt}:0`) && Date.now() - emom.endsAt < 1500) { ensureAudio(); playCue(final ? "done" : "go"); }
+    emom.scheduled.clear();
+    if (finished.leadIn) emom.slot = { entryId:finished.entryId, setId:finished.setId };
+    else {
+      const info = emomSlotInfo(finished);
+      if (info) info.set.completed = true;
+      emom.slot = emomAfter(finished);
+    }
+    navigator.vibrate?.(emom.slot ? 250 : [300, 150, 300, 150, 600]);
+    if (!emom.slot) {
+      clearInterval(emom.ticker); dropWakeLock();
+      emom.state = "done";
+      toast("EMOM complete. Check your reps, then finish the workout.");
+      return false;
+    }
+    emom.endsAt += emom.interval * 1000;
+    return true;
+  }
+  function emomTick(silent = false) {
+    if (emom.state !== "running") return;
+    if (emom.workoutId !== currentWorkout?.id) { stopEmom(false); return; }
+    if (Date.now() >= emom.endsAt) {
+      syncSessionCard();
+      /* A throttled background tab can miss several intervals; catch up on all of them. */
+      while (emom.state === "running" && Date.now() >= emom.endsAt) if (!emomBoundary(silent)) break;
+      followEmomSlot();
+      scheduleDraft();
+    }
+    scheduleEmomCues();
+    renderEmomPanel();
+  }
+  function followEmomSlot() {
+    const at = emomResolve(emom.slot);
+    if (at && currentWorkout.activeExerciseIndex !== at.e) currentWorkout.activeExerciseIndex = at.e;
+    renderFocusedSession();
+  }
+  function renderEmomPanel() {
+    const panel = $("emom-panel");
+    const on = !!currentWorkout?.emom && !!currentWorkout.focusedSession;
+    panel.hidden = !on;
+    if (!on) return;
+    if (emom.state !== "idle" && emom.workoutId !== currentWorkout.id) stopEmom(false);
+    const iv = emom.state === "idle" || emom.state === "done" ? emomInterval() : emom.interval;
+    const unit = emomUnit();
+    const st = emom.state;
+    const live = st === "running" || st === "paused";
+    const ms = st === "running" ? emom.endsAt - Date.now() : st === "paused" ? emom.remaining : st === "done" ? 0 : iv * 1000;
+    const secs = Math.max(0, Math.ceil(ms / 1000));
+    const slot = live ? emom.slot : emomFindFrom(Number(currentWorkout.activeExerciseIndex) || 0);
+    const info = emomSlotInfo(slot);
+    const leadIn = live && !!emom.slot?.leadIn;
+    /* Intervals still to run after the current one (the lead-in's first set counts as still to run). */
+    let after = 0;
+    if (slot) {
+      let cur = { entryId:slot.entryId, setId:slot.setId };
+      if (leadIn || !live) after++;
+      for (let guard = 0; guard < 2000 && (cur = emomAfter(cur)); guard++) after++;
+    }
+    const totalMs = live ? ms + after * iv * 1000 : (after ? after * iv * 1000 : 0);
+    let phase;
+    if (st === "done") phase = "EMOM COMPLETE";
+    else if (leadIn) phase = `GET READY${st === "paused" ? " · PAUSED" : ""}`;
+    else if (live && info) phase = `${unit.toUpperCase()} ${info.s + 1} OF ${info.entry.workingSets.length}${st === "paused" ? " · PAUSED" : ""}`;
+    else phase = `EMOM · EVERY ${iv === 60 ? "MINUTE" : iv + " SECONDS"}`;
+    $("emom-phase").textContent = phase;
+    $("emom-clock").textContent = st === "done" ? "Done" : clock(ms);
+    const what = info ? `${info.entry.name} · ${info.set.reps || info.set.targetReps} ${/hold/i.test(info.entry.name) ? "sec" : "reps"}${info.entry.perArm ? " per arm" : ""}${info.set.weight !== "" && info.set.weight != null ? ` @ ${fmt(info.set.weight)} lb` : ""}` : "";
+    $("emom-detail").textContent = st === "done" ? "All intervals finished." : info ? `${leadIn ? "First: " : ""}${what}` : "Every working set is checked.";
+    let next = "";
+    /* On an exercise's last set, a box under the timer shows what comes next. */
+    let upnext = null;
+    if (live && emom.slot) {
+      const ni = leadIn ? null : emomSlotInfo(emomAfter(emom.slot));
+      if (!leadIn && ni && ni.e === info?.e) next = `Next: ${unit.toLowerCase()} ${ni.s + 1}`;
+      if (!leadIn && info && (!ni || ni.e !== info.e)) upnext = ni;
+      if (!leadIn && info && !ni) upnext = "final";
+      next += `${next ? " · " : ""}Total left ${clock(totalMs)}`;
+    } else if (st === "idle" && after) next = `${after} interval${after === 1 ? "" : "s"} · ${clock(totalMs)} total`;
+    $("emom-next").textContent = next;
+    const box = $("emom-upnext");
+    box.hidden = !upnext;
+    box.classList.toggle("final", upnext === "final");
+    if (upnext === "final") {
+      $("emom-upnext-label").textContent = "LAST SET";
+      $("emom-upnext-name").textContent = "Last set of the workout";
+      $("emom-upnext-detail").textContent = "Finish strong.";
+    } else if (upnext) {
+      const n = upnext.entry, set = upnext.set, isHold = /hold/i.test(n.name);
+      $("emom-upnext-label").textContent = "UP NEXT";
+      $("emom-upnext-name").textContent = n.name;
+      $("emom-upnext-detail").textContent = `${n.workingSets.length - upnext.s} ${unit.toLowerCase()}${n.workingSets.length - upnext.s === 1 ? "" : "s"} × ${set.reps || set.targetReps} ${isHold ? "sec" : "reps"}${n.perArm ? " per arm" : ""}${set.weight !== "" && set.weight != null ? ` @ ${fmt(set.weight)} lb` : ""}${n.equipment ? ` · ${n.equipment}` : ""}`;
+    }
+    panel.className = `emom-panel ${st}${leadIn ? " lead-in" : ""}${st === "running" && secs <= 3 ? " count" : st === "running" && !leadIn && secs <= 10 ? " warn" : ""}`;
+    const canStart = (st === "idle" || st === "done") && !!slot;
+    $("emom-start").hidden = !canStart;
+    $("emom-start").textContent = st === "done" ? "Start again" : "Start EMOM";
+    $("emom-pause").hidden = st !== "running";
+    $("emom-skip").hidden = st !== "running";
+    $("emom-resume").hidden = st !== "paused";
+    $("emom-stop").hidden = !live;
+    /* Highlight the set being worked right now. */
+    const current = live && !leadIn ? emom.slot?.setId : null;
+    document.querySelectorAll("#session-exercise .set-row").forEach(row => row.classList.toggle("emom-current", row.dataset.setId === current && row.dataset.type === "workingSets"));
+  }
 
   function newSet(weight = "", reps = 5, completed = false, target = 5) {
     return { id: uid(), weight, reps, targetReps: target, completed };
@@ -1269,8 +1575,25 @@
       </div>`).join("");
   }
 
+  function workingHeading(entry) {
+    const reps = entry.repRange ? `${entry.repRange[0]}–${entry.repRange[1]}` : entry.defaultReps;
+    if (currentWorkout?.emom) {
+      const iv = emomInterval(), n = entry.workingSets.length;
+      return `EMOM · ${n} ${iv === 60 ? (n === 1 ? "minute" : "minutes") : `× ${iv}s`} · ${reps} ${/hold/i.test(entry.name) ? "sec" : "reps"}${entry.perArm ? " per arm" : ""} each`;
+    }
+    return `Working sets · target ${entry.defaultSets} × ${reps}${entry.perArm ? " per arm" : ""}`;
+  }
+  function syncEmomFields() {
+    const on = !!currentWorkout?.emom;
+    $("workout-emom").checked = on;
+    $("workout-emom-fields").hidden = !on;
+    if (on && document.activeElement !== $("workout-emom-interval")) $("workout-emom-interval").value = emomInterval();
+    $("start-focused-workout").textContent = on ? "Start EMOM workout" : "Start focused workout";
+  }
   function renderWorkout() {
     scheduleDraft();
+    syncEmomFields();
+    if (emom.state !== "idle" && emom.workoutId !== currentWorkout?.id) stopEmom(false);
     const host = $("workout-exercises");
     $("start-focused-workout").hidden = !currentWorkout.exercises.length;
     if (!currentWorkout.exercises.length) {
@@ -1288,7 +1611,7 @@
           ${entry.warmupSets.length ? renderSetRows(entry,"warmupSets") : `<p class="muted">No warm-up sets added.</p>`}
           <div class="set-tools"><button class="button small-button" data-action="add-warmup">Add warm-up set</button></div>
         </div>
-        <div class="set-section"><h4>Working sets · target ${entry.defaultSets} × ${entry.repRange ? entry.repRange[0] + "–" + entry.repRange[1] : entry.defaultReps}</h4>
+        <div class="set-section"><h4>${escapeHTML(workingHeading(entry))}</h4>
           ${renderSetRows(entry,"workingSets")}
           <div class="set-tools">
             <button class="button small-button" data-action="add-working">Add set</button>
@@ -1332,6 +1655,7 @@
     window.scrollTo?.(0, 0);
   }
   function exitFocusedSession() {
+    if (emom.state === "running") { pauseEmom(); toast("EMOM timer paused."); }
     if (currentWorkout) currentWorkout.focusedSession = false;
     document.body.classList.remove("focused-session");
     $("exercise-session").hidden = true;
@@ -1360,7 +1684,7 @@
       ${lastNotes[entry.exerciseId] ? `<p class="last-note"><strong>Last time (${escapeHTML(lastNotes[entry.exerciseId].date)}):</strong> ${escapeHTML(lastNotes[entry.exerciseId].text)}</p>` : ""}
       <div class="set-section"><h4>Warm-up sets</h4>${entry.warmupSets.length ? renderSetRows(entry,"warmupSets") : `<p class="muted">No warm-up sets added.</p>`}
         <div class="set-tools"><button class="button small-button" data-action="add-warmup">Add warm-up set</button></div></div>
-      <div class="set-section"><h4>Working sets · target ${entry.defaultSets} × ${entry.repRange ? entry.repRange[0] + "–" + entry.repRange[1] : entry.defaultReps}</h4>
+      <div class="set-section"><h4>${escapeHTML(workingHeading(entry))}</h4>
         ${renderSetRows(entry,"workingSets")}
         <div class="set-tools"><button class="button small-button" data-action="add-working">Add set</button><button class="button small-button" data-action="remove-working">Remove last set</button>
           <button class="button small-button" data-action="plates">Plates</button>
@@ -1374,6 +1698,8 @@
     $("session-next").textContent = index === currentWorkout.exercises.length - 1 ? "Last exercise" : "Next exercise";
     $("session-next").disabled = index === currentWorkout.exercises.length - 1;
     $("session-finish").hidden = index !== currentWorkout.exercises.length - 1;
+    if (emom.state === "running") { $("session-previous").disabled = true; $("session-next").disabled = true; }
+    renderEmomPanel();
   }
   function advanceFocusedExercise(force = false) {
     const entry = activeExercise();
@@ -1446,7 +1772,7 @@
       const t = done.reduce((a, s) => Number(s.weight) > Number(a.weight) ? s : a);
       return ` · top ${fmt(t.weight)} × ${escapeHTML(t.reps)}`;
     };
-    return `<article class="history-card"><div class="card-top"><div><h3>${escapeHTML(w.name)}</h3><p class="muted">${escapeHTML(friendlyDate(w.date))} · ${exercises.length} exercise${exercises.length === 1 ? "" : "s"}</p></div><strong>${w.sessionRpe ? "RPE " + escapeHTML(w.sessionRpe) : ""}</strong></div>
+    return `<article class="history-card"><div class="card-top"><div><h3>${escapeHTML(w.name)}</h3><p class="muted">${escapeHTML(friendlyDate(w.date))} · ${exercises.length} exercise${exercises.length === 1 ? "" : "s"}${w.emom ? " · EMOM" : ""}</p></div><strong>${w.sessionRpe ? "RPE " + escapeHTML(w.sessionRpe) : ""}</strong></div>
       ${exercises.map(e => `<p class="muted"><strong>${escapeHTML(e.name)}</strong> — ${(e.workingSets || []).filter(s => s.completed).length}/${(e.workingSets || []).length} working sets completed${top(e)}</p>${e.notes ? `<p class="hint">Note: ${escapeHTML(e.notes)}</p>` : ""}`).join("")}
       ${w.notes ? `<p class="hint">${escapeHTML(w.notes)}</p>` : ""}
       <div class="set-tools"><button class="button small-button danger" data-delete-workout="${escapeHTML(w.id)}">Delete</button></div></article>`;
@@ -1581,6 +1907,7 @@
     if (completing) return;
     if (!currentWorkout.exercises.length) { toast("Add at least one exercise first."); return; }
     completing = true; clearTimeout(draftTimer);
+    stopEmom(false);
     const completed = structuredClone(currentWorkout);
     delete completed.focusedSession;
     delete completed.activeExerciseIndex;
@@ -1717,7 +2044,7 @@
       const entry=card && currentWorkout.exercises.find(x=>x.id===card.dataset.entryId);
       const row=e.target.closest(".set-row");
       if(entry && e.target.dataset.field === "weight" && applyFirstSetWeight(entry,row)) { scheduleDraft(); return; }
-      if(e.target.dataset.field!=="completed"||!e.target.checked||!program?.autoRest)return;
+      if(e.target.dataset.field!=="completed"||!e.target.checked||!program?.autoRest||currentWorkout.emom)return;
       const r=currentWorkout.program?.rest;
       startRest(row?.dataset.type==="warmupSets"?(r?.warmup??program.restWarmup):(r?.working??program.restWorking));
     });
@@ -1783,6 +2110,7 @@
         }
         if(action==="delete"){
           const tpl=await StrengthDB.get("programs",id); if(!isTemplate(tpl))return;
+          if(tpl.builtin){ toast("Built-in templates can't be deleted."); return; }
           if(!confirm(`Delete template "${tpl.name}"? Past workouts are not affected.`))return;
           await StrengthDB.remove("programs",id); await renderTemplates(); toast("Template deleted.");
         }
@@ -1832,7 +2160,7 @@
     $("rest-add").addEventListener("click",()=>adjustRest(30));
     $("rest-sub").addEventListener("click",()=>adjustRest(-30));
     $("rest-skip").addEventListener("click",stopRest);
-    document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushDraft(); else { tickRest(); renderProgramPanel(); } });
+    document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushDraft(); else { tickRest(); renderProgramPanel(); if(emom.state==="running"){ ensureAudio(); holdWakeLock(); emomTick(); } } });
     window.addEventListener("pagehide",flushDraft);
     for(const id of ["workout-name","workout-date","workout-rpe","workout-notes"]) for(const evt of ["input","change"]) $(id).addEventListener(evt,scheduleDraft);
     $("save-backup-settings").addEventListener("click",()=>{
@@ -1910,7 +2238,7 @@
       const entry=card && currentWorkout.exercises.find(x=>x.id===card.dataset.entryId);
       const row=e.target.closest(".set-row");
       if(entry && e.target.dataset.field === "weight" && applyFirstSetWeight(entry,row)) { scheduleDraft(); return; }
-      if(entry && e.target.dataset.field === "completed" && e.target.checked) {
+      if(entry && e.target.dataset.field === "completed" && e.target.checked && !currentWorkout.emom) {
         const rest=currentWorkout.program?.rest;
         if(program?.autoRest) startRest(row?.dataset.type === "warmupSets" ? (rest?.warmup ?? program.restWarmup) : (rest?.working ?? program.restWorking));
         if(row?.dataset.type === "workingSets" && allWorkingSetsComplete(entry)) advanceFocusedExercise(true);
@@ -1918,6 +2246,24 @@
       scheduleDraft();
     });
     $("start-focused-workout").addEventListener("click",enterFocusedSession);
+    $("workout-emom").addEventListener("change",()=>{
+      if($("workout-emom").checked) currentWorkout.emom={ interval:clampInt($("workout-emom-interval").value||60,10,600) };
+      else { delete currentWorkout.emom; stopEmom(false); }
+      renderWorkout();
+    });
+    $("workout-emom-interval").addEventListener("change",()=>{
+      if(!currentWorkout.emom) return;
+      const v=Number($("workout-emom-interval").value);
+      if(!(v>=10&&v<=600)){ toast("Interval must be 10 to 600 seconds."); $("workout-emom-interval").value=emomInterval(); return; }
+      currentWorkout.emom.interval=Math.round(v);
+      if(emom.state!=="idle") toast("The new interval applies the next time you start the timer.");
+      renderWorkout();
+    });
+    $("emom-start").addEventListener("click",startEmom);
+    $("emom-pause").addEventListener("click",pauseEmom);
+    $("emom-resume").addEventListener("click",resumeEmom);
+    $("emom-skip").addEventListener("click",skipEmom);
+    $("emom-stop").addEventListener("click",()=>{ if(confirm("Stop the EMOM timer? Checked sets stay checked.")) stopEmom(); });
     $("session-back").addEventListener("click",exitFocusedSession);
     $("session-previous").addEventListener("click",()=>{
       const card=$("session-exercise").querySelector("[data-entry-id]"); if(card)syncEntryFromDOM(card);
@@ -1960,6 +2306,7 @@
   }
 
   async function refreshAll() {
+    try { await ensureBuiltinTemplates(); } catch (err) { console.warn("Could not add built-in templates", err); }
     program = await loadProgram();
     await loadCustomPrograms();
     await loadLastNotes();

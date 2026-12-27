@@ -28,6 +28,8 @@ An offline-first strength training PWA built with plain HTML, CSS, and JavaScrip
 - Exercise library and add-exercise picker can both be filtered by category chips, equipment chips and a search box; the library shows matching-result counts and has a clear-filters control
 - Custom programs: build multi-day programs from your exercise library with double progression (work up a rep range, then add weight); switch the active program from the Workout tab or the Program tab; add exercises to a program day from a saved template
 - Rest timer (optionally auto-starts when a set is checked, +/-30s, vibrate and beep); on/off and rest times are on the Settings page
+- EMOM workouts: turn on EMOM for any workout (Workout tab), mark a custom program day as an EMOM day, or save an EMOM workout as a template. Each working set is one interval (60 s by default, 10–600 s), so 10 working sets means 10 minutes on that exercise. The timer in the focused workout screen has a 10 s lead-in, a double beep with 10 s left, 3-2-1 countdown beeps, a go tone at each new interval and a finish chime. It checks off each set when its interval ends, runs the exercises back to back, and keeps the screen awake while it runs
+- Built-in Kettlebell EMOM template (30 min): swings 10 min × 10, goblet squats 8 min × 8, suitcase holds 6 min × 20 s per arm, bent-over rows 6 min × 8 per arm. Both arms are done inside each minute. Weights come from your last session. It can't be deleted; save a workout over it with the same name to change it
 - Custom workouts via the Custom workout button
 - Snapshot restore: restore or download any automatic snapshot; a safety snapshot of your current data is taken before every restore
 - Full JSON export and restore
