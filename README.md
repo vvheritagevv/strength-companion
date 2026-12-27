@@ -2,6 +2,8 @@
 
 An offline-first strength training PWA built with plain HTML, CSS, and JavaScript.
 
+New to the app? Read the [user guide](docs/USER_GUIDE.md).
+
 ## Current foundation
 
 - IndexedDB storage (separate stores for exercises, programs, workouts, settings, backups)
